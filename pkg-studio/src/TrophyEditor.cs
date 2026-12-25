@@ -339,9 +339,7 @@ namespace PkgStudio
             SplitContainer innerSplit = new SplitContainer
             {
                 Dock = DockStyle.Fill,
-                Orientation = Orientation.Vertical,
-                Panel1MinSize = 320,
-                Panel2MinSize = 290
+                Orientation = Orientation.Vertical
             };
             innerSplit.Panel1.Controls.Add(trophyPanel);
             innerSplit.Panel2.Controls.Add(editPanel);
@@ -349,24 +347,46 @@ namespace PkgStudio
             SplitContainer outerSplit = new SplitContainer
             {
                 Dock = DockStyle.Fill,
-                Orientation = Orientation.Vertical,
-                Panel1MinSize = 260,
-                Panel2MinSize = 520
+                Orientation = Orientation.Vertical
             };
             outerSplit.Panel1.Controls.Add(leftPanel);
             outerSplit.Panel2.Controls.Add(innerSplit);
-
-            // 等窗口尺寸确定后再设初始分隔位置，避免构造阶段宽度不足抛异常
-            Load += delegate
-            {
-                try { outerSplit.SplitterDistance = Math.Min(380, outerSplit.Width - outerSplit.Panel2MinSize - 10); } catch { }
-                try { innerSplit.SplitterDistance = Math.Max(320, innerSplit.Width - 310); } catch { }
-            };
 
             // Dock=Fill 先加，再叠加 Top/Bottom，保证布局正确
             Controls.Add(outerSplit);
             Controls.Add(status);
             Controls.Add(top);
+
+            // 构造阶段 SplitContainer 还是默认 150px 宽，此时设 Panel2MinSize 会触发
+            // ApplyPanel2MinSize 校验并抛「SplitterDistance 必须在 Panel1MinSize 和
+            // Width - Panel2MinSize 之间」。等窗口尺寸确定后再统一设最小宽与初始位置。
+            Load += delegate
+            {
+                SetSplitBounds(outerSplit, 380, 260, 520);
+                // 最小窗口 920 宽、外部分隔条拖到最右时，innerSplit 只有约 520 宽，
+                // 所以内侧两项最小宽之和必须留足余量，避免缩窗口时再触发越界
+                SetSplitBounds(innerSplit, innerSplit.Width - 310, 240, 240);
+            };
+        }
+
+        private static void SetSplitBounds(SplitContainer sp, int preferred, int min1, int min2)
+        {
+            int maxTotal = sp.Width - sp.SplitterWidth;
+            if (maxTotal <= 8) return;
+
+            // 先清零最小宽，再设合法的分隔距，最后才设回最小宽（顺序反了会抛异常）
+            sp.Panel1MinSize = 0;
+            sp.Panel2MinSize = 0;
+            if (min1 + min2 > maxTotal)
+            {
+                min1 = Math.Min(min1, maxTotal / 2);
+                min2 = Math.Min(min2, maxTotal - min1);
+            }
+            int maxDist = Math.Max(min1, maxTotal - min2);
+            int dist = Math.Max(min1, Math.Min(preferred, maxDist));
+            sp.SplitterDistance = dist;
+            sp.Panel1MinSize = min1;
+            sp.Panel2MinSize = min2;
         }
 
         private static Button MakeBtn(string text, bool primary, int width, int height)

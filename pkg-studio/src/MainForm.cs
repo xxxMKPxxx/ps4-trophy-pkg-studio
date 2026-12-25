@@ -241,9 +241,20 @@ namespace PkgStudio
             SplitContainer split = new SplitContainer();
             split.Dock = DockStyle.Fill;
             split.Orientation = Orientation.Vertical;
-            split.SplitterDistance = 720;
             split.Panel1.Controls.Add(pnlLeft);
             split.Panel2.Controls.Add(pnlRight);
+            // 构造阶段宽度未定，延后到加载后按实际宽度设置，避免不同 DPI / 屏幕尺寸下越界
+            Load += delegate
+            {
+                int maxTotal = split.Width - split.SplitterWidth;
+                if (maxTotal <= 8) return;
+                split.Panel1MinSize = 0;
+                split.Panel2MinSize = 0;
+                int dist = Math.Max(200, Math.Min(720, maxTotal - 180));
+                split.SplitterDistance = dist;
+                split.Panel1MinSize = 200;
+                split.Panel2MinSize = 180;
+            };
 
             // ---- 底部状态栏 ----
             StatusStrip status = new StatusStrip();
