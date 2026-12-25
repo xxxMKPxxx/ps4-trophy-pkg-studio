@@ -72,7 +72,7 @@ namespace PkgStudio
         }
 
         public static TrophyTimeWriteResult Write(string ip, string uid, string npwr,
-            IDictionary<int, long> micros, Action<string> log, int ftpPort = 2121)
+            IDictionary<int, long> micros, Action<string> log, int ftpPort = 2121, bool makeBackup = false)
         {
             CurrentFtpPort = ftpPort;
             TrophyTimeWriteResult result = new TrophyTimeWriteResult();
@@ -88,9 +88,12 @@ namespace PkgStudio
             string dbPath = "/user/home/" + uid + "/trophy/db/trophy_local.db";
 
             string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
-            string backupDir = Path.Combine(LocalBackupRoot(), npwr + "_" + stamp);
+            // 勾选备份才落到长期备份目录；否则只用系统临时目录做中转，不在 /data/trophy_bak 或本地留下备份
+            string backupDir = makeBackup
+                ? Path.Combine(LocalBackupRoot(), npwr + "_" + stamp)
+                : Path.Combine(Path.GetTempPath(), "PkgStudio", "trophy_time_work");
             Directory.CreateDirectory(backupDir);
-            result.LocalBackupDir = backupDir;
+            if (makeBackup) result.LocalBackupDir = backupDir;
 
             if (FtpSize(ip, imgPath) <= 0)
             {
@@ -127,9 +130,14 @@ namespace PkgStudio
 
                 byte[] titleOrig = Fetch(ip, payloadPort, MountPoint + "/TRPTITLE.DAT", StagingTitle);
                 byte[] transOrig = Fetch(ip, payloadPort, MountPoint + "/TRPTRANS.DAT", StagingTrans);
-                File.WriteAllBytes(Path.Combine(backupDir, "TRPTITLE.DAT"), titleOrig);
-                File.WriteAllBytes(Path.Combine(backupDir, "TRPTRANS.DAT"), transOrig);
-                log("  两份 DAT 已取出并备份到电脑（" + titleOrig.Length + " / " + transOrig.Length + " 字节）");
+                if (makeBackup)
+                {
+                    File.WriteAllBytes(Path.Combine(backupDir, "TRPTITLE.DAT"), titleOrig);
+                    File.WriteAllBytes(Path.Combine(backupDir, "TRPTRANS.DAT"), transOrig);
+                    log("  两份 DAT 已取出并备份到电脑（" + titleOrig.Length + " / " + transOrig.Length + " 字节）");
+                }
+                else
+                    log("  两份 DAT 已取出（" + titleOrig.Length + " / " + transOrig.Length + " 字节）");
 
                 string err;
                 int cups = TrpDat.TrophyCount(titleOrig, out err);
@@ -200,21 +208,24 @@ namespace PkgStudio
                 result.Message = "DAT 已改好，但重新下载 trophy_local.db 失败；请立即重开窗口再写一次以同步 DB。";
                 return result;
             }
-            File.WriteAllBytes(Path.Combine(backupDir, "trophy_local.db"), dbOrig);
+            if (makeBackup)
+            {
+                File.WriteAllBytes(Path.Combine(backupDir, "trophy_local.db"), dbOrig);
 
-            // 主机 /data/trophy_bak 再留一份 DB 备份，方便用户在主机上集中清理
-            try
-            {
-                FtpMkdir(ip, HostBackupDir);
-                string hostBak = HostBackupDir + "/trophy_local_" + npwr + "_"
-                    + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".db";
-                FtpUpload(ip, hostBak, dbOrig);
-                result.HostDbBackup = hostBak;
-                log("  DB 已备份到主机 " + hostBak);
-            }
-            catch (Exception ex)
-            {
-                log("  （主机 /data/trophy_bak 备份失败，不影响写入，电脑本地已有完整备份：" + ex.Message + "）");
+                // 主机 /data/trophy_bak 再留一份 DB 备份，方便用户在主机上集中清理
+                try
+                {
+                    FtpMkdir(ip, HostBackupDir);
+                    string hostBak = HostBackupDir + "/trophy_local_" + npwr + "_"
+                        + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".db";
+                    FtpUpload(ip, hostBak, dbOrig);
+                    result.HostDbBackup = hostBak;
+                    log("  DB 已备份到主机 " + hostBak);
+                }
+                catch (Exception ex)
+                {
+                    log("  （主机 /data/trophy_bak 备份失败，不影响写入，电脑本地已有完整备份：" + ex.Message + "）");
+                }
             }
 
             string work = Path.Combine(backupDir, "trophy_local.new.db");
@@ -226,7 +237,8 @@ namespace PkgStudio
                 string ic = db.Scalar("PRAGMA integrity_check");
                 if (ic != "ok")
                 {
-                    result.Message = "DB 修改后完整性校验失败（" + ic + "），未上传 DB；DAT 可从本地备份还原。";
+                    result.Message = "DB 修改后完整性校验失败（" + ic + "），未上传 DB；"
+                        + (makeBackup ? "DAT 可从本地备份还原。" : "DAT 已写回 trophy.img，请重开窗口同步 DB 或从备份还原。");
                     return result;
                 }
             }

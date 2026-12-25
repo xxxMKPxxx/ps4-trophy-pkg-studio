@@ -29,7 +29,7 @@ namespace PkgStudio
     /// 能力边界：PSN 服务端只增不改。已上传到 PSN 的杯，线上时间不会被覆盖；
     ///   尚未同步的杯在之后同步 PSN 时会按新时间上传。进游戏/重启不会再被打回。
     ///
-    /// 备份：DB 原件同时上传一份到主机 /data/trophy_bak/（方便集中删除）；
+    /// 备份（可选，默认不开启）：勾选后 DB 原件上传一份到主机 /data/trophy_bak/（方便集中删除），
     ///   TRPTITLE / TRPTRANS / DB 三份原件另存电脑 %LOCALAPPDATA%\PkgStudio\trophy_time_backup\，支持一键还原。
     /// </summary>
     internal class TrophyEditor : Form
@@ -54,6 +54,7 @@ namespace PkgStudio
         private Button btnWrite;
         private Button btnRestore;
         private CheckBox chkPlatinum;
+        private CheckBox chkBackup;
         private ToolStripStatusLabel lblStatus;
         private TextBox txtLog;
 
@@ -106,6 +107,7 @@ namespace PkgStudio
             AppSettings.LastIp = (txtHost.Text ?? "").Trim();
             AppSettings.FtpPort = (txtPort.Text ?? "").Trim();
             if (string.IsNullOrWhiteSpace(AppSettings.FtpPort)) AppSettings.FtpPort = "2121";
+            AppSettings.BackupBeforeWrite = chkBackup.Checked;
             AppSettings.Save();
         }
 
@@ -127,6 +129,7 @@ namespace PkgStudio
                 : (string.IsNullOrWhiteSpace(AppSettings.FtpPort) ? "2121" : AppSettings.FtpPort);
             cachedFtpPort = AppSettings.ParsePort(txtPort.Text, 2121);
             txtPort.TextChanged += delegate { cachedFtpPort = AppSettings.ParsePort(txtPort.Text, 2121); };
+            chkBackup.Checked = AppSettings.BackupBeforeWrite;
             FormClosing += delegate { SaveSettings(); };
 
             Log("定位：只修改【已解锁】奖杯的时间，绝不解锁新杯。要解锁请先用 PKG 跳杯工具在 PS4 上解锁。");
@@ -314,7 +317,16 @@ namespace PkgStudio
             };
             editPanel.Controls.Add(tips);
 
-            btnWrite = MakeBtn("写入时间到 PS4（自动备份）", true, editW, 42);
+            chkBackup = new CheckBox
+            {
+                Text = "写入前备份（DAT + DB，可一键还原；默认关闭）",
+                AutoSize = true,
+                Checked = false,
+                Margin = gap
+            };
+            editPanel.Controls.Add(chkBackup);
+
+            btnWrite = MakeBtn("写入时间到 PS4", true, editW, 42);
             btnWrite.Margin = gap;
             btnWrite.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
             btnWrite.Click += OnWrite;
@@ -1063,7 +1075,9 @@ namespace PkgStudio
                 "要修改 " + npEdits.Count + " 个已解锁奖杯的时间。\n" +
                 "· 同时改写 trophy.img 内的 TRPTITLE + TRPTRANS 和 trophy_local.db（三份时间一致）\n" +
                 "· 绝不修改解锁状态和进度统计；img 里未解锁的杯会自动跳过\n" +
-                "· DB 备份到主机 " + BACKUP_DIR + "/；DAT+DB 原件备份到电脑，支持「从备份还原」\n\n" +
+                (chkBackup.Checked
+                    ? "· 已勾选写入前备份：DB 备份到主机 " + BACKUP_DIR + "/；DAT+DB 原件备份到电脑，支持「从备份还原」\n\n"
+                    : "· 未开启写入前备份（勾选右侧「写入前备份」可生成还原点）\n\n") +
                 (hasSync ? "⚠ 这套有 PSN 同步记录（" + lastSynced + "）。已上传到 PSN 的杯，服务器只增不改、线上时间不变；只有未同步的杯才会按新时间上传。\n\n" : "") +
                 "写入前请【退出正在运行的游戏】；过程中不要待机或断开网络。\n\n确认写入？";
             if (MessageBox.Show(this, text, "确认写入时间", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
@@ -1073,6 +1087,7 @@ namespace PkgStudio
             foreach (KeyValuePair<int, DateTime> kv in npEdits) micros[kv.Key] = TrpDat.ToMicro(kv.Value, 0);
 
             string host = txtHost.Text.Trim();
+            bool makeBackup = chkBackup.Checked;
             SetBusy(true, "写入时间中（挂载 img + 改库）…");
             Task.Run(() =>
             {
@@ -1081,7 +1096,7 @@ namespace PkgStudio
                 try
                 {
                     string uid = FindUid(host);
-                    result = TrpTimeWriter.Write(host, uid, np, micros, Log, FtpPort);
+                    result = TrpTimeWriter.Write(host, uid, np, micros, Log, FtpPort, makeBackup);
                 }
                 catch (Exception ex) { failure = ex; }
 
@@ -1111,9 +1126,10 @@ namespace PkgStudio
                         edits.Remove(np);
                         LoadGames();
                         Status("写入完成 · " + np);
-                        ShowInfo(result.Message + "\n\n" +
-                                 "本地三件套备份（可一键还原）：\n" + result.LocalBackupDir + "\n" +
-                                 (string.IsNullOrEmpty(result.HostDbBackup) ? "" : "主机 DB 备份：\n" + result.HostDbBackup + "\n") +
+                        string backupMsg = string.IsNullOrEmpty(result.LocalBackupDir) ? ""
+                            : "\n本地三件套备份（可一键还原）：\n" + result.LocalBackupDir + "\n" +
+                              (string.IsNullOrEmpty(result.HostDbBackup) ? "" : "主机 DB 备份：\n" + result.HostDbBackup + "\n");
+                        ShowInfo(result.Message + "\n\n" + backupMsg +
                                  "\n现在可以直接打开奖杯页或进游戏查看，不会被旧 img 打回。\n未同步的杯在同步 PSN 后按新时间上传。",
                                  "写入完成");
                     }
@@ -1137,7 +1153,7 @@ namespace PkgStudio
             List<string> backups = TrpTimeWriter.ListLocalBackups(selectedNp);
             if (backups.Count == 0)
             {
-                MessageBox.Show(this, "电脑本地还没有 " + selectedNp + " 的完整备份。\n（每次用本工具改时间前会自动备份，目录在 %LOCALAPPDATA%\\PkgStudio\\trophy_time_backup\\）", "没有备份");
+                MessageBox.Show(this, "电脑本地还没有 " + selectedNp + " 的完整备份。\n（需先在右侧勾选「写入前备份」再写入时间，才会生成还原点；目录在 %LOCALAPPDATA%\\PkgStudio\\trophy_time_backup\\）", "没有备份");
                 return;
             }
 

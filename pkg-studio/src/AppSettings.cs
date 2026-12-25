@@ -25,6 +25,7 @@ namespace PkgStudio
         public static string LastIp = "";
         public static string FtpPort = "2121";
         public static bool FastMode = false;
+        public static bool BackupBeforeWrite = false;
 
         public static void Load()
         {
@@ -41,6 +42,7 @@ namespace PkgStudio
                     if (key == "LastIp") LastIp = val;
                     else if (key == "FtpPort") FtpPort = val;
                     else if (key == "FastMode") FastMode = val == "1";
+                    else if (key == "BackupBeforeWrite") BackupBeforeWrite = val == "1";
                 }
             }
             catch { }
@@ -57,6 +59,7 @@ namespace PkgStudio
                 lines.Add("LastIp=" + LastIp);
                 lines.Add("FtpPort=" + FtpPort);
                 lines.Add("FastMode=" + (FastMode ? "1" : "0"));
+                lines.Add("BackupBeforeWrite=" + (BackupBeforeWrite ? "1" : "0"));
                 File.WriteAllLines(path, lines.ToArray(), new UTF8Encoding(false));
             }
             catch { }
