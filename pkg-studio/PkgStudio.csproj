@@ -63,6 +63,16 @@
     <Compile Include="src\IconBuilder.cs" />
     <Compile Include="src\Sqlite3.cs" />
     <Compile Include="src\TrophyEditor.cs" />
+    <Compile Include="src\TrpDat.cs" />
+    <Compile Include="src\Psnine.cs" />
+    <Compile Include="src\Ps4Remote.cs" />
+    <Compile Include="src\TrpTimeWriter.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 修改解锁时间用的主机端 payload（TMOUNT/GET/PUT/TUMOUNT），编译进 exe 内嵌资源，随包分发无需另拷 -->
+    <EmbeddedResource Include="native\tu_payload.elf">
+      <LogicalName>tu_payload.elf</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

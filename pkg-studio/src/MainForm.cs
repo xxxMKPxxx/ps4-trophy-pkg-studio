@@ -232,15 +232,15 @@ namespace PkgStudio
             Button btnFtp = MakeButton("扫描 FTP");
             btnFtp.Click += OnScanFtpClick;
 
-            // 「连接解锁」：跳到奖杯时间戳编辑器（直连 PS4 改 trophy_local.db，
-            // 不打包 PKG；实测安全规则见 TrophyEditor 注释）
-            Button btnTrophyEditor = MakeButton("连接解锁", true);
+            // 「修改解锁时间」（原「连接解锁」）：直连 PS4 改已解锁杯的时间（TRPTITLE/TRPTRANS/DB），
+            // 不解锁新杯；解锁请先用 PKG 跳杯工具。实现细节见 TrophyEditor 注释。
+            Button btnTrophyEditor = MakeButton("修改解锁时间", true);
             btnTrophyEditor.Click += delegate
             {
                 var editor = new TrophyEditor(txtHost.Text);
                 editor.Show(this);
             };
-            tips.SetToolTip(btnTrophyEditor, "直连 PS4 编辑奖杯解锁状态与时间戳（无需打包 PKG）");
+            tips.SetToolTip(btnTrophyEditor, "修改已解锁奖杯的时间戳（同时写 trophy.img 与 DB；CSV / psnine 导入，支持时间偏移）");
 
             Label lblHost = MakeLabel("PS4 IP");
             txtHost = MakeText("192.168.1.10", 130);

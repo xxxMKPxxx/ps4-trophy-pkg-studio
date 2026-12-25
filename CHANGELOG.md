@@ -2,6 +2,30 @@
 
 本文件同时是 GitHub Release 的更新说明来源：发布 `v*` 标签时，工作流会取对应章节作为 Release 正文。
 
+## [未发布]
+
+### 「连接解锁」改为「修改解锁时间」（只改已解锁的时间，不再直接改 DB 解锁）
+
+- **纠正 v1.0.8 的方向性错误**：只改 `trophy_local.db` 的 `unlocked` 字段不会写进加密的 `trophy.img`（里面的 `TRPTITLE/TRPTRANS`），
+  属于假解锁——进游戏或同步 PSN 会按 img/服务器状态还原。解锁请先用 PKG 跳杯工具在 PS4 上正常解锁。
+- 主界面按钮与窗口改为「修改解锁时间」：只针对**已解锁**的奖杯改时间，永不改 `unlocked`、进度、`sync_req_num` / `sync_pending_num`。
+- **真正的三份同改**（参考 Trophy Unlocker Pro 的 `TrpWriter` / `TrpDat`，已在本机 14.05 固件实测挂载/读取/卸载通过）：
+  - 自动复用或经 GoldHEN BinLoader(9090) 注入内置 `tu_payload.elf`（内嵌在 exe 资源里），`TMOUNT` 挂载 `trophy.img`，
+    改写里面的 `TRPTITLE.DAT`（0x800 每杯时间 + 0x600/0x700 最后解锁时间）与 `TRPTRANS.DAT`（0x200 同步记录时间对）。
+  - 写回走 SHA256 回读校验，`TUMOUNT` 确认 `ret=0` 后再改 `trophy_local.db`（`time_unlocked` / `time_unlocked_uc` / `revision=''`，
+    标题行 `time_last_unlocked` 与 `revision=''`）。
+  - 只把「img 内确实已解锁且改成功」的杯同步进 DB，杜绝 img/DB 不一致。改完进游戏、重启都不会再被打回。
+- **保留 CSV 导入**：`ID,YYYY-MM-DD HH:mm:ss`（表头跳过），现在只改已解锁行的时间，未解锁行明确计数跳过。
+- **新增 psnine（psnine.com）时间轴导入 + 整体偏移**：
+  - 粘贴带 `?psnid=` 的奖杯页网址，先校验 `/psngame/` 编号与当前 NPWR 一致；只取网页「已获得」且本地已解锁的杯。
+  - 两轮匹配（先名称、再页面 `#编号 = trophyid + 1` 且等级一致），同分钟按 trophyid 分配秒数、白金排最后防倒挂。
+  - 偏移功能：可选「向后推迟（+）」或「向前提前（-）」，自定义天/时/分/秒，对话框实时显示偏移总量；
+    结果限制在 2013-11-15 ~ 当前时刻内。
+- 去掉已不适用于「只改时间」的「已解锁不覆盖时间」开关；改为「允许修改白金杯的时间」（默认开启）。手动应用支持多选。
+- **备份与还原**：DB 原件照旧备份到 `/data/trophy_bak/`；`TRPTITLE.DAT` / `TRPTRANS.DAT` / `trophy_local.db` 三份原件同时备份到电脑
+  `%LOCALAPPDATA%\PkgStudio\trophy_time_backup\<NPWR>_<时间>\`，界面新增「从备份还原这套奖杯」按钮可一键写回。
+- 边界提示写进界面：PSN 服务端只增不改，已同步到 PSN 的杯线上时间不会被覆盖；未同步的杯在之后同步 PSN 时按新时间上传。
+
 ## [v1.0.8] - 2026-11-26
 
 本次主打**连接解锁**：主界面蓝色按钮，直连 PS4 的 GoldHEN FTP（端口 2121），
