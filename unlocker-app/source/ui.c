@@ -377,12 +377,12 @@ static void build_plan(void)
         int plat0 = (api_get_grade(0) == 1);   /* 未知等级不按白金处理 */
         for (int id = plat0 ? 1 : 0; id < total && j < 500; id++) {
             s_plan_id[j] = id;
-            s_plan_delay[j] = 1;
+            s_plan_delay[j] = 0;           /* 无顺序表：一键解锁不等待 */
             j++;
         }
         if (plat0) {
             s_plan_id[j] = 0;              /* 白金最后 */
-            s_plan_delay[j] = 1;
+            s_plan_delay[j] = 0;
             j++;
         }
         s_plan_len = j;

@@ -8,7 +8,7 @@
  *
  * 顺序表：/app0/trophy_order.csv（PkgStudio 打包时塞进去）
  *   一行一个：奖杯ID,延迟秒    # 注释
- *   没有这个文件 → 默认顺序（1..N-1，0 号确认是白金时最后），每个间隔 1 秒
+ *   没有这个文件 → 默认顺序（1..N-1，0 号确认是白金时最后），间隔 0 秒（一键解锁不等待）
  *
  * 日志：/data/trophy_unlocker.log（写不进去退 /user/data）
  *
@@ -46,7 +46,7 @@
 #define MAX_TROPHIES 512
 #define MAX_ORDER 512
 #define MAX_GAMES 8
-#define DEFAULT_DELAY_SEC 1
+#define DEFAULT_DELAY_SEC 0
 #define FAIL_HOLD_SEC 10
 
 /* npbind.dat 里可以挂多个 NPCOMMID（合集类游戏，如 Uncharted 三部曲），
