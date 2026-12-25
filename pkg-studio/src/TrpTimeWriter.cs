@@ -164,7 +164,10 @@ namespace PkgStudio
                 log("  " + tr.Detail);
                 result.TransChanged = tr.Changed;
                 if (tr.Changed == 0)
-                    log("  注意：这些杯在 TRPTRANS 里没有待同步记录（可能已同步过），本地显示时间会改，同步上传时间不会变。");
+                    log("  注意：这些杯在 TRPTRANS 里没有增量记录（可能已同步过），本地显示时间会改，PSN 上传时间不会变。");
+                else if (tr.Changed < actual.Count)
+                    log("  提示：TRPTRANS 是增量记录表，本次只覆盖到其中 " + tr.Changed + "/" + actual.Count +
+                        " 个杯；其余 " + (actual.Count - tr.Changed) + " 个杯本地显示时间会改，若同步时 PSN 不变即因其不在增量记录中。");
 
                 PutBack(ip, payloadPort, titleNew, StagingTitle, MountPoint + "/TRPTITLE.DAT");
                 PutBack(ip, payloadPort, transNew, StagingTrans, MountPoint + "/TRPTRANS.DAT");
