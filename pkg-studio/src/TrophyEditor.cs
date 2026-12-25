@@ -38,9 +38,13 @@ namespace PkgStudio
         private static readonly string[] UIDS = { "10000000", "10000002", "10000004", "1d8fccf0" };
 
         private TextBox txtHost;
+        private TextBox txtPort;
         private Button btnConnect;
         private Button btnRefresh;
-        private ListBox lstGame;
+        private TextBox txtSearch;
+        private ListView lvSets;
+        private readonly List<GameEntry> allGames = new List<GameEntry>();
+        private readonly Dictionary<string, string> npwrToCusa;
         private DataGridView grid;
         private TextBox txtTime;
         private DateTimePicker dtp;
@@ -78,31 +82,64 @@ namespace PkgStudio
         private sealed class GameEntry
         {
             public readonly string Np;
-            public readonly string Label;
+            public readonly string Title;
+            public readonly string Progress;
             public readonly string LastSynced;
-            public GameEntry(string np, string label, string lastSynced) { Np = np; Label = label; LastSynced = lastSynced; }
+            public readonly string Cusa;
+            public string Label { get { return Title + "  " + Progress; } }
+            public GameEntry(string np, string title, string progress, string lastSynced, string cusa)
+            {
+                Np = np; Title = title; Progress = progress; LastSynced = lastSynced; Cusa = cusa ?? "";
+            }
             public override string ToString() { return Label; }
         }
 
-        public TrophyEditor(string host)
+        private volatile int cachedFtpPort = 2121;
+
+        private int FtpPort
+        {
+            get { return cachedFtpPort; }
+        }
+
+        private void SaveSettings()
+        {
+            AppSettings.LastIp = (txtHost.Text ?? "").Trim();
+            AppSettings.FtpPort = (txtPort.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(AppSettings.FtpPort)) AppSettings.FtpPort = "2121";
+            AppSettings.Save();
+        }
+
+        public TrophyEditor(string host, int port = 0, Dictionary<string, string> npwrToCusa = null)
         {
             Text = "修改解锁时间 · PS4 奖杯时间戳（只改已解锁的时间）";
-            ClientSize = new Size(1070, 722);
-            MinimumSize = new Size(1086, 762);
+            ClientSize = new Size(1260, 740);
+            MinimumSize = new Size(920, 560);
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Microsoft YaHei UI", 9f);
 
+            npwrToCusa = npwrToCusa ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            this.npwrToCusa = npwrToCusa;
+
             BuildUi();
-            if (!string.IsNullOrWhiteSpace(host)) txtHost.Text = host.Trim();
+            txtHost.Text = !string.IsNullOrWhiteSpace(host) ? host.Trim()
+                : (string.IsNullOrWhiteSpace(AppSettings.LastIp) ? "192.168.1.10" : AppSettings.LastIp);
+            txtPort.Text = port > 0 ? port.ToString()
+                : (string.IsNullOrWhiteSpace(AppSettings.FtpPort) ? "2121" : AppSettings.FtpPort);
+            cachedFtpPort = AppSettings.ParsePort(txtPort.Text, 2121);
+            txtPort.TextChanged += delegate { cachedFtpPort = AppSettings.ParsePort(txtPort.Text, 2121); };
+            FormClosing += delegate { SaveSettings(); };
 
             Log("定位：只修改【已解锁】奖杯的时间，绝不解锁新杯。要解锁请先用 PKG 跳杯工具在 PS4 上解锁。");
             Log("链路：payload 挂载 trophy.img 改 TRPTITLE + TRPTRANS，再同步改 trophy_local.db（三份时间一致）。");
-            Log("提示：先点「连接并读取」。需 GoldHEN FTP(2121)；首次写入若 9090 注入失败，去 GoldHEN 重开一次 Payload Server。");
+            Log("提示：先点「连接并读取」。需 GoldHEN FTP（默认 2121，可改端口）；首次写入若 9090 注入失败，去 GoldHEN 重开一次 Payload Server。");
+            Log("写入前请退出正在运行的游戏（镜像被占用会报 0x80020060）。");
             Log("边界：PSN 服务器只增不改——已同步到 PSN 的杯线上时间不会变；未同步的杯之后同步 PSN 才会按新时间上传。");
         }
 
         private void BuildUi()
         {
+            // 整体用 Dock + 两层 SplitContainer：窗口可任意缩放，左侧栏和中间奖杯表
+            // 都能拖边框调整宽度，不再使用绝对坐标。
             Panel top = new Panel
             {
                 Dock = DockStyle.Top,
@@ -110,14 +147,25 @@ namespace PkgStudio
                 BackColor = Color.FromArgb(247, 249, 252),
                 Padding = new Padding(12, 10, 12, 8)
             };
-            Label ipLabel = new Label { Text = "PS4 IP", AutoSize = true, Location = new Point(14, 15) };
-            txtHost = new TextBox { Text = "192.168.1.10", Width = 140, Location = new Point(62, 11), BorderStyle = BorderStyle.FixedSingle };
+            FlowLayoutPanel topRow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                WrapContents = false,
+                AutoScroll = false,
+                Margin = new Padding(0)
+            };
+
+            Label ipLabel = new Label { Text = "主机", AutoSize = true, Margin = new Padding(0, 7, 6, 0) };
+            txtHost = new TextBox { Width = 130, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 5, 10, 0) };
+            Label portLabel = new Label { Text = "端口", AutoSize = true, Margin = new Padding(0, 7, 6, 0) };
+            txtPort = new TextBox { Width = 60, Text = "2121", BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 5, 10, 0) };
+
             btnConnect = MakeBtn("连接并读取", false, 110, 30);
-            btnConnect.Location = new Point(212, 8);
+            btnConnect.Margin = new Padding(0, 0, 8, 0);
             btnConnect.Click += OnConnect;
 
             btnRefresh = MakeBtn("重新读取", false, 100, 30);
-            btnRefresh.Location = new Point(330, 8);
+            btnRefresh.Margin = new Padding(0, 0, 14, 0);
             btnRefresh.Click += delegate { if (!busy && File.Exists(localDb ?? "")) { LoadGames(); } else OnConnect(null, null); };
 
             Label syncTip = new Label
@@ -125,34 +173,66 @@ namespace PkgStudio
                 Text = "只改已解锁杯的时间（不解锁新杯）",
                 AutoSize = true,
                 ForeColor = Color.FromArgb(180, 60, 40),
-                Location = new Point(448, 15)
+                Margin = new Padding(0, 7, 0, 0)
             };
 
-            top.Controls.Add(ipLabel);
-            top.Controls.Add(txtHost);
-            top.Controls.Add(btnConnect);
-            top.Controls.Add(btnRefresh);
-            top.Controls.Add(syncTip);
+            topRow.Controls.Add(ipLabel);
+            topRow.Controls.Add(txtHost);
+            topRow.Controls.Add(portLabel);
+            topRow.Controls.Add(txtPort);
+            topRow.Controls.Add(btnConnect);
+            topRow.Controls.Add(btnRefresh);
+            topRow.Controls.Add(syncTip);
+            top.Controls.Add(topRow);
 
-            Panel body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 8, 12, 8) };
+            StatusStrip status = new StatusStrip();
+            lblStatus = new ToolStripStatusLabel("就绪");
+            status.Items.Add(lblStatus);
 
-            Label gameLbl = new Label { Text = "游戏（奖杯集）", AutoSize = true, Location = new Point(14, 8) };
-            lstGame = new ListBox
+            // ---- 左侧：游戏/进度/编号 + 搜索 ----
+            Panel leftHeader = new Panel { Dock = DockStyle.Top, Height = 62, Padding = new Padding(10, 6, 10, 4) };
+            Label gameLbl = new Label { Text = "游戏（奖杯集）", Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.MiddleLeft };
+            txtSearch = new TextBox
             {
-                Location = new Point(14, 30),
-                Size = new Size(246, 662),
-                IntegralHeight = false,
+                Dock = DockStyle.Fill,
                 BorderStyle = BorderStyle.FixedSingle,
-                HorizontalScrollbar = true
+                Margin = new Padding(0, 2, 0, 0)
             };
-            lstGame.SelectedIndexChanged += OnGameChanged;
-            body.Controls.Add(gameLbl);
-            body.Controls.Add(lstGame);
+            txtSearch.TextChanged += delegate { ApplyGameFilter(); };
+            leftHeader.Controls.Add(txtSearch);
+            leftHeader.Controls.Add(gameLbl);
 
+            lvSets = new ListView
+            {
+                Dock = DockStyle.Fill,
+                View = View.Details,
+                FullRowSelect = true,
+                HideSelection = false,
+                GridLines = true,
+                MultiSelect = false,
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            lvSets.Columns.Add("游戏", 185);
+            lvSets.Columns.Add("进度", 58);
+            lvSets.Columns.Add("编号", 135);
+            lvSets.SelectedIndexChanged += OnGameChanged;
+
+            Panel leftPanel = new Panel { Dock = DockStyle.Fill };
+            leftPanel.Controls.Add(lvSets);
+            leftPanel.Controls.Add(leftHeader);
+
+            // ---- 中间：奖杯列表 ----
+            Label trophyLbl = new Label
+            {
+                Dock = DockStyle.Top,
+                Height = 26,
+                Text = "  奖杯列表（只改已解锁杯的时间）",
+                TextAlign = ContentAlignment.MiddleLeft,
+                BackColor = Color.FromArgb(245, 247, 250)
+            };
             grid = new DataGridView
             {
-                Location = new Point(270, 30),
-                Size = new Size(486, 662),
+                Dock = DockStyle.Fill,
                 AllowUserToAddRows = false,
                 AllowUserToDeleteRows = false,
                 ReadOnly = true,
@@ -161,89 +241,127 @@ namespace PkgStudio
                 MultiSelect = true,
                 BackgroundColor = Color.White,
                 BorderStyle = BorderStyle.FixedSingle,
-                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
             };
-            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "id", HeaderText = "ID", Width = 38 });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "grade", HeaderText = "等级", Width = 44 });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "title", HeaderText = "奖杯名称", Width = 182 });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "unlocked", HeaderText = "状态", Width = 56 });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "time", HeaderText = "解锁时间（本地）", Width = 146 });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "id", HeaderText = "ID", Width = 38, MinimumWidth = 36, FillWeight = 8 });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "grade", HeaderText = "等级", Width = 44, MinimumWidth = 40, FillWeight = 9 });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "title", HeaderText = "奖杯名称", Width = 182, MinimumWidth = 100, FillWeight = 40 });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "unlocked", HeaderText = "状态", Width = 56, MinimumWidth = 48, FillWeight = 12 });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "time", HeaderText = "解锁时间（本地）", Width = 146, MinimumWidth = 120, FillWeight = 31 });
             grid.SelectionChanged += OnRowSelected;
-            body.Controls.Add(grid);
 
-            // 右侧编辑区
-            int rx = 766;
-            Label editLbl = new Label { Text = "时间编辑（本机时区，写入自动转 UTC）", AutoSize = true, Location = new Point(rx, 30) };
-            body.Controls.Add(editLbl);
+            Panel trophyPanel = new Panel { Dock = DockStyle.Fill };
+            trophyPanel.Controls.Add(grid);
+            trophyPanel.Controls.Add(trophyLbl);
 
-            Label dateLbl = new Label { Text = "日期", AutoSize = true, Location = new Point(rx, 64) };
-            dtp = new DateTimePicker { Format = DateTimePickerFormat.Short, Location = new Point(rx + 44, 60), Width = 150 };
-            body.Controls.Add(dateLbl);
-            body.Controls.Add(dtp);
+            // ---- 右侧：时间编辑（自动滚动适应窗口高度） ----
+            FlowLayoutPanel editPanel = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoScroll = true,
+                Padding = new Padding(10, 6, 10, 6)
+            };
+            const int editW = 276;
+            Padding gap = new Padding(0, 0, 0, 8);
 
-            Label timeLbl = new Label { Text = "时间", AutoSize = true, Location = new Point(rx, 98) };
-            txtTime = new TextBox { Text = "12:34:56", Width = 100, Location = new Point(rx + 44, 94), BorderStyle = BorderStyle.FixedSingle };
-            Label fmtLbl = new Label { Text = "HH:mm:ss", AutoSize = true, ForeColor = Color.Gray, Location = new Point(rx + 152, 98) };
-            body.Controls.Add(timeLbl);
-            body.Controls.Add(txtTime);
-            body.Controls.Add(fmtLbl);
+            Label editLbl = new Label
+            {
+                Text = "时间编辑（本机时区，写入自动转 UTC）",
+                AutoSize = true,
+                Margin = gap
+            };
+            editPanel.Controls.Add(editLbl);
 
-            btnApplyTime = MakeBtn("应用到选中奖杯（只改时间，可多选）", true, 290, 32);
-            btnApplyTime.Location = new Point(rx, 126);
+            FlowLayoutPanel dateRow = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = true, Margin = gap };
+            dateRow.Controls.Add(new Label { Text = "日期", AutoSize = true, Margin = new Padding(0, 5, 8, 0) });
+            dtp = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 150, Margin = new Padding(0) };
+            dateRow.Controls.Add(dtp);
+            editPanel.Controls.Add(dateRow);
+
+            FlowLayoutPanel timeRow = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = true, Margin = gap };
+            timeRow.Controls.Add(new Label { Text = "时间", AutoSize = true, Margin = new Padding(0, 5, 8, 0) });
+            txtTime = new TextBox { Text = "12:34:56", Width = 100, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0) };
+            timeRow.Controls.Add(txtTime);
+            timeRow.Controls.Add(new Label { Text = "HH:mm:ss", AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(8, 5, 0, 0) });
+            editPanel.Controls.Add(timeRow);
+
+            btnApplyTime = MakeBtn("应用到选中奖杯（只改时间，可多选）", true, editW, 32);
+            btnApplyTime.Margin = gap;
             btnApplyTime.Click += OnApplyTime;
-            body.Controls.Add(btnApplyTime);
+            editPanel.Controls.Add(btnApplyTime);
 
-            chkPlatinum = new CheckBox { Text = "允许修改白金杯的时间", AutoSize = true, Location = new Point(rx, 166), Checked = true };
-            body.Controls.Add(chkPlatinum);
+            chkPlatinum = new CheckBox { Text = "允许修改白金杯的时间", AutoSize = true, Checked = true, Margin = gap };
+            editPanel.Controls.Add(chkPlatinum);
 
-            btnImport = MakeBtn("导入时间 CSV（只改时间）…", false, 290, 32);
-            btnImport.Location = new Point(rx, 196);
+            btnImport = MakeBtn("导入时间 CSV（只改时间）…", false, editW, 32);
+            btnImport.Margin = gap;
             btnImport.Click += OnImport;
-            body.Controls.Add(btnImport);
+            editPanel.Controls.Add(btnImport);
 
-            btnPsnine = MakeBtn("从 psnine 导入时间轴（含整体偏移）…", false, 290, 32);
-            btnPsnine.Location = new Point(rx, 234);
+            btnPsnine = MakeBtn("从 psnine 导入时间轴（含整体偏移）…", false, editW, 32);
+            btnPsnine.Margin = gap;
             btnPsnine.Click += OnImportPsnine;
-            body.Controls.Add(btnPsnine);
+            editPanel.Controls.Add(btnPsnine);
 
             Label tips = new Label
             {
-                Location = new Point(rx, 276),
-                Size = new Size(292, 144),
+                Size = new Size(editW, 140),
+                Margin = gap,
                 ForeColor = Color.FromArgb(60, 68, 80),
                 Text = "规则说明：\n· 只改已解锁杯的时间；未解锁的自动跳过\n· 同时改 img 内两份 DAT + DB，进游戏不掉\n· 浅绿行 = 待写入改动；各游戏改动分别保存\n· CSV：ID,YYYY-MM-DD HH:mm:ss\n  例：1,2024-03-15 12:34:56（表头自动跳过）\n· psnine：只取网页已获得的杯，可整体偏移"
             };
-            body.Controls.Add(tips);
+            editPanel.Controls.Add(tips);
 
-            btnWrite = MakeBtn("写入时间到 PS4（自动备份）", true, 290, 42);
-            btnWrite.Location = new Point(rx, 428);
+            btnWrite = MakeBtn("写入时间到 PS4（自动备份）", true, editW, 42);
+            btnWrite.Margin = gap;
             btnWrite.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
             btnWrite.Click += OnWrite;
-            body.Controls.Add(btnWrite);
+            editPanel.Controls.Add(btnWrite);
 
-            btnRestore = MakeBtn("从备份还原这套奖杯（DAT + DB）", false, 290, 30);
-            btnRestore.Location = new Point(rx, 478);
+            btnRestore = MakeBtn("从备份还原这套奖杯（DAT + DB）", false, editW, 30);
+            btnRestore.Margin = gap;
             btnRestore.Click += OnRestore;
-            body.Controls.Add(btnRestore);
+            editPanel.Controls.Add(btnRestore);
 
             txtLog = new TextBox
             {
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
-                Location = new Point(rx, 516),
-                Size = new Size(290, 176),
+                Size = new Size(editW, 170),
+                Margin = new Padding(0),
                 BackColor = Color.FromArgb(250, 250, 250)
             };
-            body.Controls.Add(txtLog);
+            editPanel.Controls.Add(txtLog);
 
-            Controls.Add(body);
-            Controls.Add(top);
+            SplitContainer innerSplit = new SplitContainer
+            {
+                Dock = DockStyle.Fill,
+                Orientation = Orientation.Vertical,
+                Panel1MinSize = 320,
+                Panel2MinSize = 290,
+                SplitterDistance = 560
+            };
+            innerSplit.Panel1.Controls.Add(trophyPanel);
+            innerSplit.Panel2.Controls.Add(editPanel);
 
-            StatusStrip status = new StatusStrip();
-            lblStatus = new ToolStripStatusLabel("就绪");
-            status.Items.Add(lblStatus);
+            SplitContainer outerSplit = new SplitContainer
+            {
+                Dock = DockStyle.Fill,
+                Orientation = Orientation.Vertical,
+                Panel1MinSize = 260,
+                Panel2MinSize = 520,
+                SplitterDistance = 380
+            };
+            outerSplit.Panel1.Controls.Add(leftPanel);
+            outerSplit.Panel2.Controls.Add(innerSplit);
+
+            // Dock=Fill 先加，再叠加 Top/Bottom，保证布局正确
+            Controls.Add(outerSplit);
             Controls.Add(status);
+            Controls.Add(top);
         }
 
         private static Button MakeBtn(string text, bool primary, int width, int height)
@@ -325,9 +443,10 @@ namespace PkgStudio
 
         // ---------------- FTP ----------------
 
-        private static FtpWebRequest Req(string host, string path, string method)
+        private FtpWebRequest Req(string host, string path, string method)
         {
-            FtpWebRequest r = (FtpWebRequest)WebRequest.Create("ftp://" + host + ":2121" + path.Replace(" ", "%20"));
+            FtpWebRequest r = (FtpWebRequest)WebRequest.Create(
+                "ftp://" + host + ":" + FtpPort + path.Replace(" ", "%20"));
             r.Method = method;
             r.Credentials = new NetworkCredential("anonymous", "anonymous");
             r.UseBinary = true;
@@ -338,7 +457,7 @@ namespace PkgStudio
             return r;
         }
 
-        private static void FtpDownload(string host, string remote, string local)
+        private void FtpDownload(string host, string remote, string local)
         {
             using (FtpWebResponse resp = (FtpWebResponse)Req(host, remote, WebRequestMethods.Ftp.DownloadFile).GetResponse())
             using (Stream src = resp.GetResponseStream())
@@ -360,7 +479,7 @@ namespace PkgStudio
                 }
                 catch { }
             }
-            throw new Exception("在主机各用户目录下都没找到 trophy_local.db（请确认 GoldHEN FTP 2121 已开启）");
+            throw new Exception("在主机各用户目录下都没找到 trophy_local.db（请确认 GoldHEN FTP " + FtpPort + " 已开启）");
         }
 
         // ---------------- 连接 / 读取 ----------------
@@ -371,6 +490,7 @@ namespace PkgStudio
             string host = txtHost.Text.Trim();
             if (host.Length == 0) { MessageBox.Show(this, "先填 PS4 的 IP", "修改解锁时间"); return; }
 
+            SaveSettings();
             SetBusy(true, "连接中…");
             Task.Run(() =>
             {
@@ -392,7 +512,7 @@ namespace PkgStudio
                             localDb = local;
                             edits.Clear();
                             LoadGames();
-                            Status("已连接 " + host + " · uid " + uid);
+                            Status("已连接 " + host + ":" + FtpPort + " · uid " + uid);
                         }
                         catch (Exception ex)
                         {
@@ -416,7 +536,8 @@ namespace PkgStudio
         private void LoadGames()
         {
             string prevNp = selectedNp;
-            lstGame.Items.Clear();
+            allGames.Clear();
+            lvSets.Items.Clear();
             rows.Clear();
             grid.Rows.Clear();
             selectedNp = null;
@@ -428,28 +549,45 @@ namespace PkgStudio
                 for (int i = 1; i < t.Count; i++)
                 {
                     string np = t[i][0];
-                    string u = t[i][3], n = t[i][2];
-                    lstGame.Items.Add(new GameEntry(np, t[i][1] + "  " + u + "/" + n, t[i][4]));
+                    string progress = t[i][3] + "/" + t[i][2];
+                    string cusa;
+                    npwrToCusa.TryGetValue(np, out cusa);
+                    allGames.Add(new GameEntry(np, t[i][1], progress, t[i][4], cusa));
                 }
             }
-            Log("读取到 " + lstGame.Items.Count + " 个奖杯集");
-            if (lstGame.Items.Count == 0) return;
+            ApplyGameFilter(prevNp);
+            Log("读取到 " + allGames.Count + " 个奖杯集");
+        }
 
-            int selectIdx = 0;
-            if (!string.IsNullOrEmpty(prevNp))
+        /// <summary>左侧列表按游戏名 / 进度 / NPWR / CUSA 搜索过滤，并保持原选中项。</summary>
+        private void ApplyGameFilter(string preferNp = null)
+        {
+            string want = preferNp ?? selectedNp;
+            string kw = (txtSearch.Text ?? "").Trim();
+            lvSets.Items.Clear();
+            ListViewItem selectItem = null;
+            foreach (GameEntry ge in allGames)
             {
-                for (int i = 0; i < lstGame.Items.Count; i++)
-                {
-                    if (((GameEntry)lstGame.Items[i]).Np == prevNp) { selectIdx = i; break; }
-                }
+                string hay = ge.Title + " " + ge.Progress + " " + ge.Np + " " + ge.Cusa;
+                if (kw.Length > 0 && hay.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                ListViewItem lvi = new ListViewItem(new string[] { ge.Title, ge.Progress, ge.Np });
+                lvi.Tag = ge;
+                lvi.Selected = false;
+                lvSets.Items.Add(lvi);
+                if (selectItem == null && !string.IsNullOrEmpty(want) && ge.Np == want)
+                    selectItem = lvi;
             }
-            lstGame.SelectedIndex = selectIdx;
+            if (selectItem != null) selectItem.Selected = true;
+            else if (lvSets.Items.Count > 0) lvSets.Items[0].Selected = true;
+            else { selectedNp = null; grid.Rows.Clear(); rows.Clear(); }
         }
 
         private void OnGameChanged(object sender, EventArgs e)
         {
-            if (lstGame.SelectedItem == null) return;
-            GameEntry ge = (GameEntry)lstGame.SelectedItem;
+            if (lvSets.SelectedItems.Count == 0) return;
+            GameEntry ge = lvSets.SelectedItems[0].Tag as GameEntry;
+            if (ge == null) return;
             selectedNp = ge.Np;
             LoadTrophies();
             int editCount = EditCount(selectedNp);
@@ -887,7 +1025,7 @@ namespace PkgStudio
             string np = selectedNp;
             string title = "";
             string lastSynced = "";
-            foreach (GameEntry ge in lstGame.Items)
+            foreach (GameEntry ge in allGames)
             {
                 if (ge.Np == np) { title = ge.Label; lastSynced = ge.LastSynced; break; }
             }
@@ -918,7 +1056,7 @@ namespace PkgStudio
                 try
                 {
                     string uid = FindUid(host);
-                    result = TrpTimeWriter.Write(host, uid, np, micros, Log);
+                    result = TrpTimeWriter.Write(host, uid, np, micros, Log, FtpPort);
                 }
                 catch (Exception ex) { failure = ex; }
 
@@ -1013,7 +1151,7 @@ namespace PkgStudio
                 try
                 {
                     string uid = FindUid(host);
-                    result = TrpTimeWriter.Restore(host, uid, np, chosen, Log);
+                    result = TrpTimeWriter.Restore(host, uid, np, chosen, Log, FtpPort);
                 }
                 catch (Exception ex) { failure = ex; }
 

@@ -13,7 +13,10 @@ namespace PkgStudio
         private DataGridView grid;
         private ListView outputs;
         private TextBox txtHost;
+        private TextBox txtPort;
+        private TextBox txtSearch;
         private TextBox txtOut;
+        private CheckBox chkFast;
         private ToolStripStatusLabel lblStatus;
         private Button btnBuild;
         private readonly ToolTip tips = new ToolTip();
@@ -33,6 +36,7 @@ namespace PkgStudio
             Font = new Font("Microsoft YaHei UI", 9f);
 
             BuildUi();
+            FormClosing += delegate { SaveSettings(); };
 
             // 默认输出目录（exe 同目录的 PKG）启动时就建好，第一次打包不用手建
             try { Directory.CreateDirectory(ResolveOutDir(txtOut.Text)); }
@@ -109,6 +113,20 @@ namespace PkgStudio
             get { return Path.Combine(TemplateDir, "orbis-pub-cmd.exe"); }
         }
 
+        private int FtpPort
+        {
+            get { return AppSettings.ParsePort(txtPort.Text, 2121); }
+        }
+
+        private void SaveSettings()
+        {
+            AppSettings.LastIp = (txtHost.Text ?? "").Trim();
+            AppSettings.FtpPort = (txtPort.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(AppSettings.FtpPort)) AppSettings.FtpPort = "2121";
+            if (chkFast != null) AppSettings.FastMode = chkFast.Checked;
+            AppSettings.Save();
+        }
+
         private void BuildUi()
         {
             // ---- 顶部工具条（改成两行：普通按钮 + 可编辑的路径框） ----
@@ -152,10 +170,50 @@ namespace PkgStudio
             lblLeft.TextAlign = ContentAlignment.MiddleLeft;
             lblLeft.BackColor = Color.FromArgb(245, 247, 250);
 
+            Panel searchRow = new Panel();
+            searchRow.Dock = DockStyle.Top;
+            searchRow.Height = 34;
+            searchRow.Padding = new Padding(8, 4, 8, 4);
+            searchRow.BackColor = Color.FromArgb(250, 251, 253);
+
+            Label lblSearch = new Label
+            {
+                Text = "搜索",
+                Dock = DockStyle.Left,
+                Width = 40,
+                TextAlign = ContentAlignment.MiddleLeft,
+                ForeColor = Color.FromArgb(72, 80, 92)
+            };
+            txtSearch = new TextBox
+            {
+                Dock = DockStyle.Fill,
+                BorderStyle = BorderStyle.FixedSingle,
+                Margin = new Padding(0, 2, 0, 2)
+            };
+            tips.SetToolTip(txtSearch, "按游戏名称、CUSA / Title ID、NPWR（如已识别）过滤列表");
+            txtSearch.TextChanged += delegate { ApplyGridFilter(); };
+
+            Button btnClearSearch = new Button
+            {
+                Text = "清除",
+                Dock = DockStyle.Right,
+                Width = 52,
+                FlatStyle = FlatStyle.Flat,
+                Margin = new Padding(6, 2, 0, 2),
+                Cursor = Cursors.Hand
+            };
+            btnClearSearch.FlatAppearance.BorderColor = Color.FromArgb(196, 202, 212);
+            btnClearSearch.Click += delegate { txtSearch.Text = ""; };
+
+            searchRow.Controls.Add(txtSearch);
+            searchRow.Controls.Add(lblSearch);
+            searchRow.Controls.Add(btnClearSearch);
+
             Panel pnlLeft = new Panel();
             pnlLeft.Dock = DockStyle.Fill;
             pnlLeft.Controls.Add(grid);
             pnlLeft.Controls.Add(lblLeft);
+            pnlLeft.Controls.Add(searchRow);
 
             // ---- 右：输出文件 ----
             outputs = new ListView();
@@ -237,20 +295,27 @@ namespace PkgStudio
             Button btnTrophyEditor = MakeButton("修改解锁时间", true);
             btnTrophyEditor.Click += delegate
             {
-                var editor = new TrophyEditor(txtHost.Text);
+                SaveSettings();
+                var editor = new TrophyEditor(txtHost.Text, FtpPort, BuildNpwrToCusaMap());
                 editor.Show(this);
             };
             tips.SetToolTip(btnTrophyEditor, "修改已解锁奖杯的时间戳（同时写 trophy.img 与 DB；CSV / psnine 导入，支持时间偏移）");
 
             Label lblHost = MakeLabel("PS4 IP");
-            txtHost = MakeText("192.168.1.10", 130);
-            tips.SetToolTip(txtHost, "PS4 的 IP（GoldHEN FTP 端口 2121）");
+            txtHost = MakeText(string.IsNullOrWhiteSpace(AppSettings.LastIp) ? "192.168.1.10" : AppSettings.LastIp, 130);
+            tips.SetToolTip(txtHost, "PS4 的 IP（会自动记住上次输入）");
+
+            Label lblPort = MakeLabel("端口");
+            txtPort = MakeText(string.IsNullOrWhiteSpace(AppSettings.FtpPort) ? "2121" : AppSettings.FtpPort, 56);
+            tips.SetToolTip(txtPort, "GoldHEN FTP 端口，默认 2121（可修改并记住）");
 
             row1.Controls.Add(btnImport);
             row1.Controls.Add(btnClear);
             row1.Controls.Add(MakeSep());
             row1.Controls.Add(lblHost);
             row1.Controls.Add(txtHost);
+            row1.Controls.Add(lblPort);
+            row1.Controls.Add(txtPort);
             row1.Controls.Add(btnFtp);
             row1.Controls.Add(MakeSep());
             row1.Controls.Add(btnTrophyEditor);
@@ -259,10 +324,11 @@ namespace PkgStudio
             TableLayoutPanel row2 = new TableLayoutPanel();
             row2.Dock = DockStyle.Top;
             row2.Height = 38;
-            row2.ColumnCount = 4;
+            row2.ColumnCount = 5;
             row2.RowCount = 1;
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
@@ -276,13 +342,24 @@ namespace PkgStudio
             btnOut.Click += OnPickOutClick;
             tips.SetToolTip(btnOut, "选择输出文件夹");
 
+            chkFast = new CheckBox
+            {
+                Text = "快速模式（Trophy Unlocker Pro 方式）",
+                AutoSize = true,
+                Checked = AppSettings.FastMode,
+                Margin = new Padding(12, 9, 8, 0),
+                Cursor = Cursors.Hand
+            };
+            tips.SetToolTip(chkFast, "用 Trophy Unlocker Pro 的自动解锁方式生成 PKG（进包即自动全解锁；图标仍用现有合成方式）");
+
             btnBuild = MakeButton("生成 PKG", true);
             btnBuild.Click += OnBuildClick;
 
             row2.Controls.Add(lblOut, 0, 0);
             row2.Controls.Add(txtOut, 1, 0);
             row2.Controls.Add(btnOut, 2, 0);
-            row2.Controls.Add(btnBuild, 3, 0);
+            row2.Controls.Add(chkFast, 3, 0);
+            row2.Controls.Add(btnBuild, 4, 0);
 
             // Dock=Top 后加的在上，所以先加第二行
             bar.Controls.Add(row2);
@@ -464,7 +541,7 @@ namespace PkgStudio
             sb.AppendLine("# 一行一个：奖杯ID,延迟秒（延迟 = 解锁这个之后等多少秒做下一个）");
             sb.AppendLine("# 这个文件会被写进 pkg 的 /app0/trophy_order.csv，启动 Unlocker 就按它走。");
             sb.AppendLine("#");
-            sb.AppendLine("# 全部注释掉 = 默认行为：除了白金以外全部解锁，0 号白金自动放最后。");
+            sb.AppendLine("# 全部注释掉 = 默认行为：除了白金以外全部解锁，0 号白金自动放最后，间隔 0 秒（不再等 1 秒）。");
             sb.AppendLine("# 想自定义就去掉下面几行前面的 #，并按你的顺序填写；");
             sb.AppendLine("# 0 号是白金，提前解锁会出错，程序会自动把它挪到最末尾。");
             sb.AppendLine("#");
@@ -646,6 +723,45 @@ namespace PkgStudio
             MessageBox.Show(sb.ToString(), title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
+        /// <summary>按游戏名称 / Title ID(CUSA) / Content ID / 已识别的 NPWR 过滤左侧列表。</summary>
+        private void ApplyGridFilter()
+        {
+            string kw = (txtSearch.Text ?? "").Trim();
+            bool filter = kw.Length > 0;
+            foreach (DataGridViewRow row in grid.Rows)
+            {
+                GameItem it = row.Tag as GameItem;
+                if (!filter || it == null)
+                {
+                    row.Visible = true;
+                    continue;
+                }
+                string hay = (it.Title ?? "") + " " + (it.TitleId ?? "") + " " + (it.ContentId ?? "");
+                if (it.Npbind != null)
+                    hay += " " + Encoding.ASCII.GetString(it.Npbind);
+                if (it.Nptitle != null)
+                    hay += " " + Encoding.ASCII.GetString(it.Nptitle);
+                row.Visible = hay.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+        }
+
+        /// <summary>从已导入的 PKG / FTP 项目里提取 NPWR → CUSA 对照，供修改解锁时间窗口按 CUSA 搜索。</summary>
+        private Dictionary<string, string> BuildNpwrToCusaMap()
+        {
+            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (GameItem it in items)
+            {
+                if (string.IsNullOrEmpty(it.TitleId) || it.Npbind == null) continue;
+                string text = Encoding.ASCII.GetString(it.Npbind);
+                foreach (System.Text.RegularExpressions.Match m in
+                         System.Text.RegularExpressions.Regex.Matches(text, "NPWR[0-9]{5}_[0-9]{2}"))
+                {
+                    if (!map.ContainsKey(m.Value)) map[m.Value] = it.TitleId;
+                }
+            }
+            return map;
+        }
+
         private int AddRow(GameItem it)
         {
             items.Add(it);
@@ -661,7 +777,7 @@ namespace PkgStudio
             row.Tag = it;
             if (!it.Usable)
                 row.DefaultCellStyle.ForeColor = Color.Firebrick;
-
+            ApplyGridFilter();
             return i;
         }
 
@@ -678,6 +794,7 @@ namespace PkgStudio
             row.Cells[4].Value = it.StatusText;
             row.Tag = it;
             row.DefaultCellStyle.ForeColor = it.Usable ? Color.Black : Color.Firebrick;
+            ApplyGridFilter();
         }
 
         // ---------------- FTP ----------------
@@ -691,11 +808,13 @@ namespace PkgStudio
                 return;
             }
 
-            SetBusy(true, "扫描 FTP " + host + " …");
+            SaveSettings();
+            int port = FtpPort;
+            SetBusy(true, "扫描 FTP " + host + ":" + port + " …");
             try
             {
                 string h = host;
-                List<GameItem> found = await Task.Run(() => FtpSource.Scan(h, Status));
+                List<GameItem> found = await Task.Run(() => FtpSource.Scan(h, Status, port));
 
                 int added = 0;
                 foreach (GameItem it in found)
@@ -731,8 +850,14 @@ namespace PkgStudio
             }
             if (todo.Count == 0)
             {
-                foreach (GameItem it in items)
-                    todo.Add(it);
+                bool filtered = !string.IsNullOrWhiteSpace(txtSearch.Text);
+                foreach (DataGridViewRow row in grid.Rows)
+                {
+                    if (filtered && !row.Visible) continue;
+                    GameItem it = row.Tag as GameItem;
+                    if (it != null && !todo.Contains(it))
+                        todo.Add(it);
+                }
             }
             if (todo.Count == 0)
             {
@@ -788,8 +913,9 @@ namespace PkgStudio
                     else if (!cur.FilesLoaded)
                         await Task.Run(() => PkgReader.EnsureFiles(cur, tpl, wr, delegate (string s) { }));
 
+                    bool fast = chkFast.Checked;
                     string pkg = await Task.Run(() => PkgBuilder.Build(cur, tpl, od, wr,
-                        delegate (string s) { }));
+                        delegate (string s) { }, fast));
 
                     AddOutput(pkg);
                     Log.Write("打包成功: " + pkg);

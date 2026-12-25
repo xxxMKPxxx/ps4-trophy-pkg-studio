@@ -17,7 +17,7 @@ namespace PkgStudio
         /// CE-30045-2 或 CE-41839-5（Cannot start the application）。
         /// </summary>
         public static string Build(GameItem it, string templateDir, string outDir, string workRoot,
-                                   Action<string> log)
+                                   Action<string> log, bool fastMode = false)
         {
             if (!it.Usable)
                 throw new Exception("类型为「" + it.KindText + "」，不能做奖杯包");
@@ -204,8 +204,29 @@ namespace PkgStudio
                 string ebootCustom = Path.Combine(templateDir, "eboot.bin");
                 bool useLegacy = File.Exists(Path.Combine(templateDir, "use-legacy-eboot"));
                 bool useCustom = !useLegacy && File.Exists(ebootCustom);
+                // 快速模式：用 Trophy Unlocker Pro 的自动解锁 eboot（进包即全解锁，无界面/顺序表）
+                bool customUi = useCustom && !fastMode;
 
-                if (useCustom)
+                if (fastMode)
+                {
+                    string ebootFast = Path.Combine(templateDir, "eboot_fast.bin");
+                    if (!File.Exists(ebootFast))
+                        throw new Exception("模板里缺 eboot_fast.bin，无法用快速模式打包（请换用最新版完整版程序）");
+                    byte[] eh = File.ReadAllBytes(ebootFast);
+                    if (eh.Length < 20 || eh[0] != 0x7F || eh[1] != (byte)'E' ||
+                        eh[2] != (byte)'L' || eh[3] != (byte)'F' ||
+                        (eh[16] | (eh[17] << 8)) != 0xFE10)
+                    {
+                        throw new Exception("eboot_fast.bin 不是 SCE ELF，无法用于快速模式打包");
+                    }
+                    string hash;
+                    using (var sha = System.Security.Cryptography.SHA1.Create())
+                        hash = BitConverter.ToString(sha.ComputeHash(eh)).Replace("-", "").Substring(0, 8);
+                    File.Copy(ebootFast, Path.Combine(target, "eboot.bin"), true);
+                    log("快速模式：使用 Trophy Unlocker Pro 自动解锁 eboot（" + eh.Length + " 字节，sha1 " + hash + "）");
+                    Log.Write("快速模式 eboot: " + ebootFast + "（" + eh.Length + " 字节, sha1 " + hash + "）");
+                }
+                else if (useCustom)
                 {
                     // 只认 create-fself 产出的 SCE ELF（e_type=0xFE10）。
                     // 普通 ELF / SELF 打进去会直接 CE-30045-2，与其装完才失败不如这里就说清楚。
@@ -245,9 +266,9 @@ namespace PkgStudio
                         throw new Exception("模板自带的 eboot.bin 不是 SCE ELF，无法打包");
                 }
 
-                // 4.6 解锁顺序表：只有自研 UI 版读 /app0/trophy_order.csv，老工具 eboot 不读
+                // 4.6 解锁顺序表：只有自研 UI 版读 /app0/trophy_order.csv，快速模式/老工具 eboot 不读
                 string orderLocal = Path.Combine(outDir, "trophy_order_" + it.TitleId + ".csv");
-                bool hasOrder = useCustom && File.Exists(orderLocal);
+                bool hasOrder = customUi && File.Exists(orderLocal);
                 if (hasOrder)
                 {
                     File.Copy(orderLocal, Path.Combine(target, "trophy_order.csv"), true);
@@ -255,15 +276,32 @@ namespace PkgStudio
                     Log.Write("顺序表: " + orderLocal);
                 }
 
+                // 4.6b 快速模式：Trophy Unlocker Pro 的 eboot 读 /app0/tu_list.txt 和 /app0/tu_slot.txt。
+                // tu_list.txt 写 "all" 让它自动解锁全部；tu_slot.txt 指向包内 trophy00.trp。
+                bool hasFastList = false, hasFastSlot = false;
+                if (fastMode)
+                {
+                    File.WriteAllText(Path.Combine(target, "tu_list.txt"), "all\r\n", Encoding.ASCII);
+                    hasFastList = true;
+                    if (!skipTrp)
+                    {
+                        File.WriteAllText(Path.Combine(target, "tu_slot.txt"),
+                            "sce_sys/trophy/trophy00.trp", Encoding.ASCII);
+                        hasFastSlot = true;
+                    }
+                    log("已写入快速模式清单（tu_list.txt=all"
+                        + (hasFastSlot ? "，tu_slot.txt=trophy00.trp" : "") + "）");
+                }
+
                 // 4.7 界面字体（只有自研 UI 版用 FreeType 画中文，读 /app0/font.ttf）
                 string fontCustom = Path.Combine(templateDir, "font.ttf");
-                bool hasFont = useCustom && File.Exists(fontCustom);
+                bool hasFont = customUi && File.Exists(fontCustom);
                 if (hasFont)
                 {
                     File.Copy(fontCustom, Path.Combine(target, "font.ttf"), true);
                     Log.Write("界面字体: " + fontCustom);
                 }
-                else if (useCustom)
+                else if (customUi)
                 {
                     Log.Write("警告：template 里没有 font.ttf，解锁器界面会因为没有字体而退出");
                     log("警告：template 缺 font.ttf，界面起不来，请用最新版工具目录");
@@ -274,7 +312,7 @@ namespace PkgStudio
                 // 服务能读，但 big app 运行时 open("/app0/sce_sys/npbind.dat") 会失败。
                 // 所以打包时在这里把 label + NPCOMMID 解析成普通文本放 /app0 根目录，
                 // 解锁器从 /app0/games.csv 读（和 font.ttf / trophy_order.csv 一样可读）。
-                bool hasGames = useCustom;
+                bool hasGames = customUi;
                 if (hasGames)
                 {
                     int n = WriteGamesCsv(it.Npbind, Path.Combine(target, "games.csv"));
@@ -325,7 +363,8 @@ namespace PkgStudio
                     Log.Write("no-trophy-trp: 已从 gp4 移除 sce_sys/trophy/trophy00.trp");
                 }
 
-                if ((hasOrder || hasFont || hasGames) && xml.IndexOf("</files>", StringComparison.Ordinal) > 0)
+                if ((hasOrder || hasFont || hasGames || hasFastList || hasFastSlot)
+                    && xml.IndexOf("</files>", StringComparison.Ordinal) > 0)
                 {
                     StringBuilder extra = new StringBuilder();
 
@@ -335,6 +374,10 @@ namespace PkgStudio
                         extra.Append("    <file targ_path=\"font.ttf\" orig_path=\"CONTENTS\\font.ttf\" />\r\n");
                     if (hasGames)
                         extra.Append("    <file targ_path=\"games.csv\" orig_path=\"CONTENTS\\games.csv\" />\r\n");
+                    if (hasFastList)
+                        extra.Append("    <file targ_path=\"tu_list.txt\" orig_path=\"CONTENTS\\tu_list.txt\" />\r\n");
+                    if (hasFastSlot)
+                        extra.Append("    <file targ_path=\"tu_slot.txt\" orig_path=\"CONTENTS\\tu_slot.txt\" />\r\n");
 
                     xml = xml.Replace("</files>", extra.ToString() + "  </files>");
                 }

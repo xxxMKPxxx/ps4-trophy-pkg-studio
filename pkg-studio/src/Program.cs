@@ -35,6 +35,8 @@ namespace PkgStudio
                 CrashLog("后台线程异常", e.ExceptionObject as Exception);
             };
 
+            AppSettings.Load();
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());

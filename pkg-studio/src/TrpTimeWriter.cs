@@ -39,6 +39,9 @@ namespace PkgStudio
         private const string StagingVerify = "/data/pkts_ts_verify.dat";
         private const string HostBackupDir = "/data/trophy_bak";
 
+        /// <summary>本次写入/还原使用的 GoldHEN FTP 端口（默认 2121，可由界面指定）。</summary>
+        private static int CurrentFtpPort = 2121;
+
         private static string LocalBackupRoot()
         {
             return Path.Combine(
@@ -69,8 +72,9 @@ namespace PkgStudio
         }
 
         public static TrophyTimeWriteResult Write(string ip, string uid, string npwr,
-            IDictionary<int, long> micros, Action<string> log)
+            IDictionary<int, long> micros, Action<string> log, int ftpPort = 2121)
         {
+            CurrentFtpPort = ftpPort;
             TrophyTimeWriteResult result = new TrophyTimeWriteResult();
             if (micros == null || micros.Count == 0)
             {
@@ -114,7 +118,9 @@ namespace PkgStudio
                     "TMOUNT " + imgPath + " " + keyPath + " " + MountPoint, 30000);
                 if (reply.IndexOf("OK TMOUNT", StringComparison.Ordinal) < 0)
                 {
-                    result.Message = "挂载 trophy.img 失败：" + Ps4Remote.OneLine(reply);
+                    result.Message = "挂载 trophy.img 失败：" + Ps4Remote.OneLine(reply)
+                        + (reply.IndexOf("0x80020060", StringComparison.OrdinalIgnoreCase) >= 0
+                            ? "\n（该奖杯镜像正被占用：请先退出正在运行的游戏回到 XMB，再重试）" : "");
                     return result;
                 }
                 mounted = true;
@@ -244,8 +250,9 @@ namespace PkgStudio
         }
 
         public static TrophyTimeWriteResult Restore(string ip, string uid, string npwr,
-            string backupDir, Action<string> log)
+            string backupDir, Action<string> log, int ftpPort = 2121)
         {
+            CurrentFtpPort = ftpPort;
             TrophyTimeWriteResult result = new TrophyTimeWriteResult();
             string localTitle = Path.Combine(backupDir, "TRPTITLE.DAT");
             string localTrans = Path.Combine(backupDir, "TRPTRANS.DAT");
@@ -270,7 +277,9 @@ namespace PkgStudio
                     "TMOUNT " + imgPath + " " + keyPath + " " + MountPoint, 30000);
                 if (reply.IndexOf("OK TMOUNT", StringComparison.Ordinal) < 0)
                 {
-                    result.Message = "挂载失败：" + Ps4Remote.OneLine(reply);
+                    result.Message = "挂载失败：" + Ps4Remote.OneLine(reply)
+                        + (reply.IndexOf("0x80020060", StringComparison.OrdinalIgnoreCase) >= 0
+                            ? "\n（该奖杯镜像正被占用：请先退出正在运行的游戏回到 XMB，再重试）" : "");
                     return result;
                 }
                 mounted = true;
@@ -454,7 +463,7 @@ namespace PkgStudio
 
         private static FtpWebRequest Req(string ip, string path, string method)
         {
-            string url = "ftp://" + ip + ":2121/" + path.TrimStart('/');
+            string url = "ftp://" + ip + ":" + CurrentFtpPort + "/" + path.TrimStart('/');
             url = url.Replace(" ", "%20");
             FtpWebRequest r = (FtpWebRequest)WebRequest.Create(url);
             r.Method = method;

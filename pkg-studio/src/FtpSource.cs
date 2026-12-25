@@ -37,11 +37,11 @@ namespace PkgStudio
         private const int Parallelism = 8;
         private const int TimeoutMs = 12000;
 
-        public static List<GameItem> Scan(string host, Action<string> log)
+        public static List<GameItem> Scan(string host, Action<string> log, int port = 2121)
         {
             ServicePointManager.DefaultConnectionLimit = 32;
 
-            string root = "ftp://" + host + ":2121/";
+            string root = "ftp://" + host + ":" + port + "/";
             List<GameItem> list = new List<GameItem>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             object gate = new object();
@@ -268,11 +268,11 @@ namespace PkgStudio
         }
 
         /// <summary>把 PS4 上的文件下载到本地；失败返回 false。</summary>
-        public static bool TryDownload(string host, string remotePath, string localFile)
+        public static bool TryDownload(string host, string remotePath, string localFile, int port = 2121)
         {
             try
             {
-                string url = "ftp://" + host + ":2121" + remotePath;
+                string url = "ftp://" + host + ":" + port + remotePath;
                 byte[] d = Download(url);
                 if (d == null || d.Length == 0)
                     return false;
@@ -288,11 +288,11 @@ namespace PkgStudio
         }
 
         /// <summary>把本地文件上传到 PS4（GoldHEN FTP 的 STOR）。</summary>
-        public static bool Upload(string host, string remotePath, string localFile)
+        public static bool Upload(string host, string remotePath, string localFile, int port = 2121)
         {
             try
             {
-                string url = "ftp://" + host + ":2121" + remotePath;
+                string url = "ftp://" + host + ":" + port + remotePath;
                 byte[] data = File.ReadAllBytes(localFile);
 
                 FtpWebRequest req = (FtpWebRequest)WebRequest.Create(url);

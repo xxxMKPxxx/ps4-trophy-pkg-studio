@@ -67,6 +67,7 @@
     <Compile Include="src\Psnine.cs" />
     <Compile Include="src\Ps4Remote.cs" />
     <Compile Include="src\TrpTimeWriter.cs" />
+    <Compile Include="src\AppSettings.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- 修改解锁时间用的主机端 payload（TMOUNT/GET/PUT/TUMOUNT），编译进 exe 内嵌资源，随包分发无需另拷 -->

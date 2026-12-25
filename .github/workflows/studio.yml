@@ -83,6 +83,16 @@ jobs:
             throw 'app-builds 分支取不到（先跑一次 unlocker app 构建）'
           }
 
+          # 快速模式 eboot：Trophy Unlocker Pro 的自动解锁 eboot（进包即全自动解锁），
+          # 打 pkg 时由「快速模式」选择替换 eboot.bin；图标仍走本工具现有合成方式。
+          $fast = '.\pkg-studio\native\eboot_auto.bin'
+          if (-not (Test-Path $fast)) { throw '缺 pkg-studio\native\eboot_auto.bin（快速模式 eboot）' }
+          $fastBytes = [System.IO.File]::ReadAllBytes($fast)
+          $fastType = [BitConverter]::ToUInt16($fastBytes, 16)
+          if ($fastType -ne 0xFE10) { throw 'eboot_auto.bin 不是 SCE ELF（e_type 应为 0xFE10）' }
+          Copy-Item $fast "$out\template\eboot_fast.bin" -Force
+          Write-Host ("已放入快速模式 eboot：SCE ELF {0} 字节" -f $fastBytes.Length)
+
           # 界面字体：解锁器界面用 FreeType 画中文，读 /app0/font.ttf，打 pkg 时塞进去
           $font = '.\unlocker-app\assets\font.ttf'
           if (-not (Test-Path $font)) { throw '缺 unlocker-app\assets\font.ttf（界面字体）' }
