@@ -26,8 +26,8 @@ namespace PkgStudio
     /// 修改解锁时间的完整写入链路（参考 Trophy Unlocker Pro 的 TrpWriter）：
     ///   1. payload 挂载 trophy.img（sealedkey 由内核解封），取出 TRPTITLE.DAT / TRPTRANS.DAT
     ///   2. 本地改时间（只改 img 里 unlocked==1 的杯）→ 写回挂载点并 SHA256 回读校验 → 卸载（ret 必须 0）
-    ///   3. 重新下载最新 trophy_local.db，只改这些杯的 time_unlocked / time_unlocked_uc / revision=''，
-    ///      以及标题行 time_last_unlocked 和 revision=''；绝不动 unlocked / progress / sync_* 字段。
+    ///   3. 重新下载最新 trophy_local.db，只改这些杯的 time_unlocked / time_unlocked_uc，
+    ///      以及标题行 time_last_unlocked；绝不动 revision / unlocked / progress / sync_* 字段。
     /// 三份数据（TRPTITLE、TRPTRANS、DB）时间一致，进游戏不会被 img 打回，未同步的杯同步 PSN 时用新时间上传。
     /// 边界：PSN 服务端只增不改，已经同步到 PSN 的杯，服务器上的时间不会被覆盖。
     /// </summary>
@@ -381,8 +381,6 @@ namespace PkgStudio
             HashSet<string> flagCols = Columns(dbPath, "tbl_trophy_flag");
             HashSet<string> titleCols = Columns(dbPath, "tbl_trophy_title");
             bool hasUc = flagCols.Contains("time_unlocked_uc");
-            bool flagRev = flagCols.Contains("revision");
-            bool titleRev = titleCols.Contains("revision");
             string wherePrefix = " WHERE trophy_title_id='" + Esc(npwr) + "' AND trophyid=";
 
             int changed = 0, skipped = 0;
@@ -399,8 +397,8 @@ namespace PkgStudio
 
                     StringBuilder sql = new StringBuilder("UPDATE tbl_trophy_flag SET time_unlocked='").Append(whole).Append("'");
                     if (hasUc) sql.Append(", time_unlocked_uc='").Append(uc).Append("'");
-                    // revision 与内容对不上时服务会抛 NP-35645-3，置空让系统跳过校验（参考工具实测结论）
-                    if (flagRev) sql.Append(", revision=''");
+                    // 绝不清空 revision：实测空 revision 会让 ShellUI 奖杯界面报 NP-35645-3（只读打开不修）；
+                    // 保留原 40 位 revision 反而正常，改时间后 PS4 会自行在同步/写入时重算。
                     sql.Append(wherePrefix).Append(kv.Key);
                     db.Exec(sql.ToString());
                     changed++;
@@ -413,7 +411,6 @@ namespace PkgStudio
                 else
                     tail.Append("time_last_unlocked=(SELECT MAX(time_unlocked) FROM tbl_trophy_flag WHERE trophy_title_id='")
                         .Append(Esc(npwr)).Append("' AND unlocked=1)");
-                if (titleRev) tail.Append(", revision=''");
                 tail.Append(" WHERE trophy_title_id='").Append(Esc(npwr)).Append("'");
                 db.Exec(tail.ToString());
             }

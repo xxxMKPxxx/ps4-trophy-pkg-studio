@@ -18,6 +18,9 @@
   常规模式（自研 UI + 顺序表）保持原样。
 - 挂载报错 `0x80020060` 增加明确提示（游戏仍在运行占用 `trophy.img`，退出游戏回 XMB 后重试）。
 - 修复打开「修改解锁时间」时 `SplitterDistance` 越界报错：分隔条最小宽与初始位置改为窗口加载后按实际宽度设置。
+- **修复奖杯界面 `NP-35645-3` 报错**：写入 DB 时不再清空 `tbl_trophy_flag` / `tbl_trophy_title` 的 `revision`。
+  实测空 `revision` 会让 ShellUI 报 `NP-35645-3` 且不会自行修复；保留原 40 位 `revision` 时奖杯界面正常。
+  若此前已被旧版工具清空，可从 `/data/trophy_bak/` 里对应套写入前的备份补回原 `revision`（只补该字段、保留已改时间）。
 
 ### 「连接解锁」改为「修改解锁时间」（只改已解锁的时间，不再直接改 DB 解锁）
 
@@ -27,8 +30,8 @@
 - **真正的三份同改**（参考 Trophy Unlocker Pro 的 `TrpWriter` / `TrpDat`，已在本机 14.05 固件实测挂载/读取/卸载通过）：
   - 自动复用或经 GoldHEN BinLoader(9090) 注入内置 `tu_payload.elf`（内嵌在 exe 资源里），`TMOUNT` 挂载 `trophy.img`，
     改写里面的 `TRPTITLE.DAT`（0x800 每杯时间 + 0x600/0x700 最后解锁时间）与 `TRPTRANS.DAT`（0x200 同步记录时间对）。
-  - 写回走 SHA256 回读校验，`TUMOUNT` 确认 `ret=0` 后再改 `trophy_local.db`（`time_unlocked` / `time_unlocked_uc` / `revision=''`，
-    标题行 `time_last_unlocked` 与 `revision=''`）。
+  - 写回走 SHA256 回读校验，`TUMOUNT` 确认 `ret=0` 后再改 `trophy_local.db`（`time_unlocked` / `time_unlocked_uc`，
+    标题行 `time_last_unlocked`；不动 `revision`）。
   - 只把「img 内确实已解锁且改成功」的杯同步进 DB，杜绝 img/DB 不一致。改完进游戏、重启都不会再被打回。
 - **保留 CSV 导入**：`ID,YYYY-MM-DD HH:mm:ss`（表头跳过），现在只改已解锁行的时间，未解锁行明确计数跳过。
 - **新增 psnine（psnine.com）时间轴导入 + 整体偏移**：

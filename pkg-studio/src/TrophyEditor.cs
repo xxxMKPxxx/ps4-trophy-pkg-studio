@@ -23,8 +23,8 @@ namespace PkgStudio
     ///   2. TRPTITLE（显示用）：0x800 每杯时间对、0x600/0x700 本套最后解锁时间；
     ///      TRPTRANS（同步上传数据源）：0x200 里按 +0x30 的 trophyid 匹配并扫描时间对改写。
     ///      只处理 img 内 unlocked==1 的杯，写回后 SHA256 回读校验并确认卸载 ret=0。
-    ///   3. trophy_local.db：只 UPDATE time_unlocked / time_unlocked_uc / revision=''（防 NP-35645-3），
-    ///      标题行 time_last_unlocked 与 revision=''；绝不动 unlocked、progress、sync_req_num、sync_pending_num。
+    ///   3. trophy_local.db：只 UPDATE time_unlocked / time_unlocked_uc 与标题行 time_last_unlocked；
+    ///      绝不动 revision、unlocked、progress、sync_req_num、sync_pending_num。
     ///
     /// 能力边界：PSN 服务端只增不改。已上传到 PSN 的杯，线上时间不会被覆盖；
     ///   尚未同步的杯在之后同步 PSN 时会按新时间上传。进游戏/重启不会再被打回。
