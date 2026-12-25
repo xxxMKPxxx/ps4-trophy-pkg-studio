@@ -158,8 +158,15 @@ namespace PkgStudio
             if (it.Icon0 == null || it.Icon0.Length == 0)
                 it.Icon0 = DownloadIcon(it, url);
 
-            if (it.FilesLoaded)
+            // 注意：不能只凭 nptitle/npbind 已下载就早退。以前 TROPHY.TRP 取不到时
+            // 会抛异常但 nptitle/npbind 已经留在 GameItem 上，FilesLoaded 变成 true，
+            // 再次点击生成 PKG 就会直接早退跳过奖杯校验，PkgBuilder 走「无 TRP」
+            // 静默打出残缺包，装回主机后报错。必须确认有效 TROPHY.TRP 才算补齐。
+            if (it.FilesLoaded && IsValidTrp(it.Trophy))
+            {
+                it.TrophyError = null;
                 return;
+            }
 
             it.Nptitle = Download(url + "nptitle.dat");
             it.Npbind = Download(url + "npbind.dat");
@@ -172,34 +179,48 @@ namespace PkgStudio
             if (it.Nptitle == null || it.Nptitle.Length == 0)
                 throw new Exception("远端 " + url + " 下没有 nptitle.dat");
 
-            string npwr = FindNpwr(it.Npbind);
-            if (npwr == null)
-                npwr = FindNpwr(it.Nptitle);
-            if (npwr == null)
-                throw new Exception("npbind.dat 里找不到 NPWRxxxxx");
+            List<string> ids = FindNpwrIds(it.Npbind, it.Nptitle);
+            if (ids.Count == 0)
+                throw new Exception("npbind.dat / nptitle.dat 里找不到 NPWRxxxxx");
 
             string root = it.RootUrl;
             if (string.IsNullOrEmpty(root))
                 throw new Exception("缺少 FTP 根路径（请重新扫描一次）");
 
-            // 奖杯在根目录的 /user/trophy/conf/<NPWR>/TROPHY.TRP，不在 appmeta 下面
-            string[] ids = new string[] { npwr, npwr + "_00" };
+            // 奖杯在根目录的 /user/trophy/conf/<NPWR>/TROPHY.TRP，不在 appmeta 下面。
+            // 合集可能有多个 NPCOMMID，逐个尝试直到找到第一份有效的 TRP。
+            byte[] found = null;
+            string foundId = null;
             foreach (string id in ids)
             {
-                byte[] t = Download(root + "user/trophy/conf/" + id + "/TROPHY.TRP");
-                if (t != null && t.Length > 0)
+                byte[] t = Download(root + "user/trophy/conf/" + id + "/TROPHY.TRP", 1);
+                if (IsValidTrp(t))
                 {
-                    it.Trophy = t;
-                    Log.Write("奖杯文件取自 " + id + " (" + t.Length + "B)");
+                    found = t;
+                    foundId = id;
                     break;
                 }
+                if (t != null && t.Length > 0)
+                    Log.Write("跳过无效的 TROPHY.TRP: " + id + " (" + t.Length + "B，magic 不符)");
             }
 
-            if (it.Trophy == null || it.Trophy.Length == 0)
-                throw new Exception("TROPHY.TRP 取不到，试过 " + string.Join(" 和 ", ids)
-                    + "（远端 " + root + "user/trophy/conf/）");
+            if (found == null)
+            {
+                it.Trophy = null;
+                it.TrophyError = "缺少 TROPHY.TRP";
+                string tried = string.Join("、", ids.ToArray());
+                string msg = "远端主机缺少该游戏的奖杯文件 TROPHY.TRP（" + tried + "）。\r\n"
+                    + "已查找：" + root + "user/trophy/conf/<NPWR>/TROPHY.TRP\r\n"
+                    + "为防止打出残缺解锁包，本次已拒绝生成 PKG。\r\n"
+                    + "处理：先在 PS4 上启动一次该游戏（或装一次官方奖杯数据），让系统生成奖杯定义后再重新打包。";
+                Log.Write("拒绝打包 " + it.TitleId + "：" + msg.Replace("\r\n", " "));
+                throw new Exception(msg);
+            }
 
-            log("已补齐 " + it.TitleId + " 的奖杯文件 (" + npwr + ")");
+            it.Trophy = found;
+            it.TrophyError = null;
+            Log.Write("奖杯文件取自 " + foundId + " (" + found.Length + "B)");
+            log("已补齐 " + it.TitleId + " 的奖杯文件 (" + foundId + ")");
         }
 
         /// <summary>
@@ -244,27 +265,37 @@ namespace PkgStudio
             return null;
         }
 
-        private static string FindNpwr(byte[] data)
+        /// <summary>TRP 文件头 magic = DCA24D00，且条目表至少要有 0xA0 字节。</summary>
+        private static bool IsValidTrp(byte[] data)
         {
-            if (data == null)
-                return null;
+            return data != null && data.Length >= 0xA0
+                && data[0] == 0xDC && data[1] == 0xA2 && data[2] == 0x4D && data[3] == 0x00;
+        }
 
-            for (int i = 0; i + 9 <= data.Length; i++)
+        /// <summary>
+        /// 从 npbind / nptitle 里提取所有 NPWRxxxxx（含 _00 后缀），去重并保持出现顺序。
+        /// 合集类游戏 npbind 会挂多个 NPCOMMID，逐个试 conf 目录才不会漏掉奖杯文件。
+        /// </summary>
+        private static List<string> FindNpwrIds(params byte[][] sources)
+        {
+            List<string> ids = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (byte[] data in sources)
             {
-                if (data[i] != 'N' || data[i + 1] != 'P' || data[i + 2] != 'W' || data[i + 3] != 'R')
-                    continue;
-
-                bool ok = true;
-                for (int j = 4; j < 9; j++)
+                if (data == null) continue;
+                string text = Encoding.ASCII.GetString(data);
+                foreach (System.Text.RegularExpressions.Match m in
+                         System.Text.RegularExpressions.Regex.Matches(text, @"NPWR[0-9]{5}(?:_[0-9]{2})?"))
                 {
-                    if (data[i + j] < '0' || data[i + j] > '9') { ok = false; break; }
+                    string id = m.Value;
+                    string[] cand = id.Length == 9 ? new string[] { id, id + "_00" } : new string[] { id };
+                    foreach (string c in cand)
+                    {
+                        if (seen.Add(c)) ids.Add(c);
+                    }
                 }
-                if (!ok)
-                    continue;
-
-                return Encoding.ASCII.GetString(data, i, 9);
             }
-            return null;
+            return ids;
         }
 
         /// <summary>把 PS4 上的文件下载到本地；失败返回 false。</summary>

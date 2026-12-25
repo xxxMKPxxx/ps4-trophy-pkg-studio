@@ -29,6 +29,7 @@ namespace PkgStudio
         public byte[] Npbind;
         public byte[] Trophy;        // 主 TRP（取 trophy00，没有则取编号最小的）
         public System.Collections.Generic.List<byte[]> Trophies;  // 包里全部 trophyNN.trp（合集可能多个）
+        public string TrophyError;   // FTP 源主机上缺少有效 TROPHY.TRP 时的原因（非空则列表标红提示）
         public byte[] Icon0;         // 游戏自己的 icon0.png，用作解锁器图标的底图
 
         public bool Usable
@@ -65,7 +66,8 @@ namespace PkgStudio
         {
             get
             {
-                if (Kind == GameKind.Game) return "可打包";
+                if (Kind == GameKind.Game)
+                    return string.IsNullOrEmpty(TrophyError) ? "可打包" : "缺少奖杯文件（不可打包）";
                 if (Kind == GameKind.Unknown) return "类别无法识别，不可用";
                 return "不可用（" + KindText + "不能做奖杯包）";
             }

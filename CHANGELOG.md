@@ -2,6 +2,15 @@
 
 本文件同时是 GitHub Release 的更新说明来源：发布 `v*` 标签时，工作流会取对应章节作为 Release 正文。
 
+## [未发布]
+
+### 修复与界面
+- **FTP 打包缺少奖杯文件不再静默成功**：`EnsureFiles` 只在确实拿到有效 `TROPHY.TRP`（magic `DCA24D00`）后才算补齐；
+  缺件时会标记左侧状态为「缺少奖杯文件（不可打包）」，并给出明确原因拒绝生成 PKG，避免打出的残缺包装回主机报错。
+  同时会遍历 npbind / nptitle 中的全部 NPWR 编号查找 conf 目录，兼容合集类游戏；`PkgBuilder` 也加了 FTP 源硬校验兜底。
+- psnine 导入时间轴对话框新增「跳转连接」按钮：按当前选中 NPWR 数字编号打开 `https://www.psnine.com/psngame/{编号}`，
+  若输入框已带 `?psnid=` 会一并带上。
+
 ## [v1.0.9] - 2026-12-25
 
 ### 界面与生成 PKG 改进

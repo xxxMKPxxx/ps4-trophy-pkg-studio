@@ -886,7 +886,39 @@ namespace PkgStudio
                     Text = "注意：网页 /psngame/ 编号必须与当前选中游戏一致；只改本地已解锁杯的时间，不解锁。"
                 };
                 Label cur = new Label { AutoSize = true, Location = new Point(14, 62), Text = "当前选中：" + selectedNp + " · " + rows.Count + " 个奖杯（网页 #编号 = trophyid + 1 匹配）" };
-                TextBox box = new TextBox { Location = new Point(14, 88), Width = 660, Text = "https://www.psnine.com/psngame/" };
+                TextBox box = new TextBox { Location = new Point(14, 88), Width = 560, Text = "https://www.psnine.com/psngame/" };
+                Button btnJump = new Button
+                {
+                    Text = "跳转连接",
+                    Width = 92,
+                    Height = 26,
+                    Location = new Point(582, 86),
+                    FlatStyle = FlatStyle.Flat
+                };
+                btnJump.FlatAppearance.BorderColor = Color.FromArgb(47, 111, 237);
+                btnJump.Click += delegate
+                {
+                    Match m = Regex.Match(selectedNp ?? "", @"NPWR(\d+)", RegexOptions.IgnoreCase);
+                    if (!m.Success)
+                    {
+                        MessageBox.Show(dlg, "当前奖杯集没有 NPWR 数字编号，无法生成 psnine 链接。", "跳转连接");
+                        return;
+                    }
+                    string link = "https://www.psnine.com/psngame/" + m.Groups[1].Value;
+                    // 若输入框里已贴了带 ?psnid= 的个人奖杯页，带上 psnid 方便直接看到「已获得」时间
+                    Match psnid = Regex.Match(box.Text ?? "", @"[?&]psnid=([^&#]+)", RegexOptions.IgnoreCase);
+                    if (psnid.Success)
+                        link += "?psnid=" + psnid.Groups[1].Value;
+                    try
+                    {
+                        System.Diagnostics.Process.Start(link);
+                        Log("打开 psnine：" + link);
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(dlg, "打开浏览器失败：" + ex.Message + "\n\n可手动打开：" + link, "跳转连接");
+                    }
+                };
 
                 GroupBox gb = new GroupBox { Text = "整体时间偏移（对所有匹配到的时间统一偏移）", Location = new Point(14, 124), Size = new Size(660, 112) };
                 Label dirLbl = new Label { Text = "方向", AutoSize = true, Location = new Point(14, 32) };
@@ -928,6 +960,7 @@ namespace PkgStudio
                 dlg.Controls.Add(warn);
                 dlg.Controls.Add(cur);
                 dlg.Controls.Add(box);
+                dlg.Controls.Add(btnJump);
                 dlg.Controls.Add(gb);
                 dlg.Controls.Add(ok);
                 dlg.Controls.Add(cancel);

@@ -786,7 +786,7 @@ namespace PkgStudio
 
             DataGridViewRow row = grid.Rows[i];
             row.Tag = it;
-            if (!it.Usable)
+            if (!it.Usable || !string.IsNullOrEmpty(it.TrophyError))
                 row.DefaultCellStyle.ForeColor = Color.Firebrick;
             ApplyGridFilter();
             return i;
@@ -804,7 +804,8 @@ namespace PkgStudio
             row.Cells[3].Value = it.KindText;
             row.Cells[4].Value = it.StatusText;
             row.Tag = it;
-            row.DefaultCellStyle.ForeColor = it.Usable ? Color.Black : Color.Firebrick;
+            row.DefaultCellStyle.ForeColor = (it.Usable && string.IsNullOrEmpty(it.TrophyError))
+                ? Color.Black : Color.Firebrick;
             ApplyGridFilter();
         }
 
@@ -938,6 +939,11 @@ namespace PkgStudio
                     Log.Error("打包 " + it.Title + " (" + it.TitleId + ")", ex);
                     errs.Add(it.Title + " [" + it.TitleId + "]\r\n" + ex.Message);
                     Status("打包失败 " + it.Title + " : " + FirstLine(ex.Message));
+                    // 缺奖杯文件时把左侧状态改成红色提示，避免用户重复点生成还以为能成功
+                    foreach (DataGridViewRow row in grid.Rows)
+                    {
+                        if (row.Tag == it) { UpdateRow(row.Index, it); break; }
+                    }
                 }
             }
 

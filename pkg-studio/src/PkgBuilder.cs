@@ -23,6 +23,15 @@ namespace PkgStudio
                 throw new Exception("类型为「" + it.KindText + "」，不能做奖杯包");
             if (!it.FilesLoaded)
                 throw new Exception("缺少 nptitle.dat 或 npbind.dat");
+            // FTP 源能直接确认主机 /user/trophy/conf/ 里有没有奖杯定义：
+            // 没有有效 TROPHY.TRP 就绝不允许走「无 TRP」兜底，否则出的包装回主机会报错。
+            // （PKG 导入源不受此限制：部分原版 PKG 本身不带 trophyNN.trp，
+            //    靠主机已有定义注册是刻意保留的兼容路径。）
+            if (string.Equals(it.Source, "FTP", StringComparison.OrdinalIgnoreCase)
+                && (it.Trophy == null || it.Trophy.Length < 0xA0
+                    || it.Trophy[0] != 0xDC || it.Trophy[1] != 0xA2
+                    || it.Trophy[2] != 0x4D || it.Trophy[3] != 0x00))
+                throw new Exception("FTP 源缺少有效的 TROPHY.TRP，拒绝生成解锁包（请先让主机生成该游戏的奖杯定义）");
 
             string zip = Path.Combine(templateDir, "CONTENTS.zip");
             if (!File.Exists(zip))
