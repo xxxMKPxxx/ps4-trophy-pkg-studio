@@ -99,7 +99,7 @@ namespace PkgStudio
                 int port = p;
                 tasks.Add(Task.Run(() =>
                 {
-                    if (System.Threading.Volatile.Read(ref found) != 0) return;
+                    if (found != 0) return;
                     int ver;
                     if (TryProbePort(ip, port, Math.Min(400, timeoutMs), out ver) && ver >= MinPayloadVersion)
                     {

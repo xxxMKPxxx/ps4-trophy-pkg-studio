@@ -460,7 +460,7 @@ namespace PkgStudio
         {
             grid.Rows.Clear();
             rows.Clear();
-            Dictionary<int, DateTime> npEdits;
+            Dictionary<int, DateTime> npEdits = null;
             bool hasEdits = !string.IsNullOrEmpty(selectedNp) && edits.TryGetValue(selectedNp, out npEdits);
 
             using (Sqlite3 db = new Sqlite3(localDb, true))

@@ -477,11 +477,9 @@ namespace PkgStudio
 
         private static void FtpUpload(string ip, string path, byte[] data)
         {
-            using (FtpWebRequest r = Req(ip, path, WebRequestMethods.Ftp.UploadFile))
-            {
-                using (Stream s = r.GetRequestStream()) { s.Write(data, 0, data.Length); s.Flush(); }
-                using (FtpWebResponse resp = (FtpWebResponse)r.GetResponse()) { }
-            }
+            FtpWebRequest r = Req(ip, path, WebRequestMethods.Ftp.UploadFile);
+            using (Stream s = r.GetRequestStream()) { s.Write(data, 0, data.Length); s.Flush(); }
+            using (FtpWebResponse resp = (FtpWebResponse)r.GetResponse()) { }
         }
 
         private static void FtpMkdir(string ip, string path)
