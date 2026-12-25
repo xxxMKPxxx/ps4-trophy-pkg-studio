@@ -341,8 +341,7 @@ namespace PkgStudio
                 Dock = DockStyle.Fill,
                 Orientation = Orientation.Vertical,
                 Panel1MinSize = 320,
-                Panel2MinSize = 290,
-                SplitterDistance = 560
+                Panel2MinSize = 290
             };
             innerSplit.Panel1.Controls.Add(trophyPanel);
             innerSplit.Panel2.Controls.Add(editPanel);
@@ -352,11 +351,17 @@ namespace PkgStudio
                 Dock = DockStyle.Fill,
                 Orientation = Orientation.Vertical,
                 Panel1MinSize = 260,
-                Panel2MinSize = 520,
-                SplitterDistance = 380
+                Panel2MinSize = 520
             };
             outerSplit.Panel1.Controls.Add(leftPanel);
             outerSplit.Panel2.Controls.Add(innerSplit);
+
+            // 等窗口尺寸确定后再设初始分隔位置，避免构造阶段宽度不足抛异常
+            Load += delegate
+            {
+                try { outerSplit.SplitterDistance = Math.Min(380, outerSplit.Width - outerSplit.Panel2MinSize - 10); } catch { }
+                try { innerSplit.SplitterDistance = Math.Max(320, innerSplit.Width - 310); } catch { }
+            };
 
             // Dock=Fill 先加，再叠加 Top/Bottom，保证布局正确
             Controls.Add(outerSplit);
