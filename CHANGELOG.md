@@ -2,7 +2,7 @@
 
 本文件同时是 GitHub Release 的更新说明来源：发布 `v*` 标签时，工作流会取对应章节作为 Release 正文。
 
-## [未发布]
+## [v1.0.11] - 2026-12-31
 
 ### 高级模式：移植网盘批量提取 + 本地压缩分块按需读取
 - 顶栏新增「高级模式」窗口，移植 Trophy Unlocker Pro 的「网盘批量提取」页签：
@@ -16,9 +16,14 @@
   分块 PKG 用 `ConcatStream` 虚拟拼接随机读；压缩分卷用内置 `native/7za.exe`、`native/UnRAR.exe`
   列目录后流式输出，只消费「头部 + 条目表 + 命中条目」并立刻终止解压，不整体解压、不落地完整 PKG。
 - 诊断入口：`--probe-local <分块包首卷> <结果文件> [密码]`、`--probe-remote <直链> <结果文件> [Cookie]`。
+- 修复 RAR 分卷中文目录乱码与大小解析：`UnRAR` 输出按本地 ANSI 代码页解码，并改用 `l -v` 读取真实文件大小。
 - 实测（26 MB 合集包 XDPX52873，24.5 MiB / 26,345,472 B）：
-  分块 PKG（26 块）消费 1.0 MB / 73 ms；7z 流式消费 3.5 MB / 203 ms；zip 流式消费 3.5 MB / 164 ms；
-  本地 Range HTTP 服务模拟网盘直取下载 1.0 MB / 77 ms。四种方式读出的 param/nptitle/npbind 与直接读原 PKG 完全一致。
+  分块 PKG（26 块）消费 1.0 MB / 48 ms；7z 流式消费 3.5 MB / 196 ms；zip 流式消费 3.5 MB / 162 ms；
+  带密码 7z 消费 3.5 MB / 182 ms；本地 Range HTTP 服务模拟网盘直取下载 1.0 MB / 70 ms。
+  五种方式读出的 param/nptitle/npbind 与直接读原 PKG 完全一致。
+- 真实 RAR 分卷实测（3.00 GB 首卷内 34.33 GB 的《It Takes Two》CUSA16742）：
+  仅消费 19.1 MB / 13.3 s，读出 `param=2008 / nptitle=160 / npbind=532 / trophy=1,795,840`（1 个 TRP），
+  未整体解压、未落地完整 PKG。
 
 ## [v1.0.10] - 2026-12-26
 
