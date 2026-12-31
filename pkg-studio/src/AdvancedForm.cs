@@ -196,6 +196,17 @@ namespace PkgStudio
                 if (st == "成功") e.CellStyle.ForeColor = Color.FromArgb(16, 130, 84);
                 else if (st.Contains("失败") || st.Contains("错误")) e.CellStyle.ForeColor = Color.FromArgb(190, 45, 45);
             };
+            // 直接 Ctrl+V 粘到表格里时走和「粘贴」按钮相同的解析（拆 URL / Cookie / 密码），
+            // 否则整段 cURL 会原样塞进单元格、Cookie 列为空，夸克直链就会 412。
+            gridRemote.KeyDown += delegate (object s, KeyEventArgs e)
+            {
+                if (e.Control && e.KeyCode == Keys.V && !gridRemote.IsCurrentCellInEditMode)
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    PasteRemoteLines(Clipboard.GetText());
+                }
+            };
             p.Controls.Add(gridRemote);
 
             y = 306;
@@ -266,6 +277,7 @@ namespace PkgStudio
                 if (string.IsNullOrEmpty(RemoteCell(i, R_URL))) gridRemote.Rows.RemoveAt(i);
             }
             int added = 0;
+            int withCookie = 0;
             foreach (string line in lines)
             {
                 RemoteFetch.CurlLine c = RemoteFetch.ParseLine(line);
@@ -279,10 +291,52 @@ namespace PkgStudio
                 int n = gridRemote.Rows.Count;
                 gridRemote.Rows.Add(new string[] { (n + 1).ToString(), c.Url, c.Password, c.Cookie, "待处理", "" });
                 added++;
+                if (c.Cookie.Length > 0) withCookie++;
             }
             AddRemoteRow("");
             RefreshRowNumbers(gridRemote, 0);
-            lblRemoteStatus.Text = "已粘贴 " + added + " 条新链接";
+            lblRemoteStatus.Text = "已粘贴 " + added + " 条新链接"
+                + (withCookie > 0 ? "（其中 " + withCookie + " 条已识别 Cookie）" : "（未识别到 Cookie）");
+        }
+
+        /// <summary>
+        /// 把表格里被整段粘进「直链 / cURL 命令」列的原始 cURL 重新拆成 URL / Cookie / 密码：
+        /// 兼容直接 Ctrl+V 到单元格、编辑单元格后粘贴、或一格里粘了多行 cURL 的情况。
+        /// 已经手工填入的 Cookie / 密码优先保留。
+        /// </summary>
+        private void ReparseRemoteRows()
+        {
+            List<string[]> rows = new List<string[]>();
+            bool changed = false;
+            for (int i = 0; i < gridRemote.Rows.Count; i++)
+            {
+                string raw = RemoteCell(i, R_URL).Trim();
+                if (raw.Length == 0) continue;
+                string cookie = RemoteCell(i, R_COOKIE).Trim();
+                string pwd = RemoteCell(i, R_PWD).Trim();
+                string state = RemoteCell(i, R_STATE);
+                string result = RemoteCell(i, R_RESULT);
+                if (string.IsNullOrEmpty(state)) state = "待处理";
+                List<string> lines = RemoteFetch.ExtractUrlLines(raw);
+                if (lines.Count == 0) lines.Add(raw);
+                if (lines.Count > 1) changed = true;
+                foreach (string line in lines)
+                {
+                    RemoteFetch.CurlLine c = RemoteFetch.ParseLine(line);
+                    if (c.Url.Length == 0) continue;
+                    string usePwd = pwd.Length > 0 ? pwd : c.Password;
+                    string useCookie = cookie.Length > 0 ? cookie : c.Cookie;
+                    if (raw.IndexOf("curl", StringComparison.OrdinalIgnoreCase) >= 0
+                        || !string.Equals(raw, c.Url, StringComparison.Ordinal))
+                        changed = true;
+                    rows.Add(new string[] { "", c.Url, usePwd, useCookie, state, result ?? "" });
+                }
+            }
+            if (!changed) return;
+            gridRemote.Rows.Clear();
+            foreach (string[] r in rows) gridRemote.Rows.Add(r);
+            RefreshRowNumbers(gridRemote, 0);
+            AddRemoteRow("");
         }
 
         private void BtnRemoteImport_Click(object sender, EventArgs e)
@@ -300,6 +354,7 @@ namespace PkgStudio
         private void BtnRemoteStart_Click(object sender, EventArgs e)
         {
             if (remoteWorker.IsBusy) return;
+            ReparseRemoteRows();
             List<RemoteJob> jobs = new List<RemoteJob>();
             for (int i = 0; i < gridRemote.Rows.Count; i++)
             {
