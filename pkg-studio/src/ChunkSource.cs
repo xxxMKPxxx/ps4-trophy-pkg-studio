@@ -133,9 +133,15 @@ namespace PkgStudio
 
         public static PkgLayout Parse(byte[] head, out string error)
         {
+            return Parse(head, head == null ? 0 : head.Length, out error);
+        }
+
+        public static PkgLayout Parse(byte[] head, int length, out string error)
+        {
             error = null;
             PkgLayout lay = new PkgLayout();
-            if (head == null || head.Length < 0x40
+            if (head == null || length > head.Length) length = head == null ? 0 : head.Length;
+            if (head == null || length < 0x40
                 || head[0] != 0x7F || head[1] != 0x43 || head[2] != 0x4E || head[3] != 0x54)
             {
                 error = "不是 PS4 PKG（magic 不对）";
@@ -144,7 +150,7 @@ namespace PkgStudio
             uint count = BE32(head, 0x10);
             uint table = BE32(head, 0x18);
             if (count == 0 || count > 8192 || table == 0
-                || (long)table + (long)count * 32L > head.Length)
+                || (long)table + (long)count * 32L > length)
             {
                 error = "条目表超出已读取的头部（count=" + count + " table=" + table + "）";
                 return null;

@@ -24,7 +24,7 @@ namespace PkgStudio
         public static CurlLine ParseLine(string line)
         {
             CurlLine r = new CurlLine();
-            string s = (line ?? "").Trim();
+            string s = UnescapeCmd((line ?? "").Trim());
             int pipe = s.LastIndexOf('|');
             if (pipe > 0 && pipe < s.Length - 1)
             {
@@ -38,7 +38,28 @@ namespace PkgStudio
                 int cut = s.IndexOfAny(new char[] { '"', ' ' });
                 r.Url = (cut > 0 ? s.Substring(0, cut) : s).Trim();
             }
+            r.Url = r.Url.Trim().Trim('"', '\'').Trim();
             return r;
+        }
+
+        /// <summary>cmd.exe 里复制出来的 cURL 会把 &amp; ? = | 等转义成 ^&amp; ^? ^= ^|，不还原会把 URL 截坏。</summary>
+        public static string UnescapeCmd(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s.IndexOf('^') < 0) return s ?? "";
+            const string specials = "&?=|\"'<>()^!,;% ";
+            StringBuilder sb = new StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c == '^' && i + 1 < s.Length && specials.IndexOf(s[i + 1]) >= 0)
+                {
+                    sb.Append(s[i + 1]);
+                    i++;
+                    continue;
+                }
+                sb.Append(c);
+            }
+            return sb.ToString();
         }
 
         public static string NormalizeUrl(string line)
@@ -51,7 +72,25 @@ namespace PkgStudio
         {
             List<string> list = new List<string>();
             List<string> seen = new List<string>();
-            string[] lines = (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+
+            // 先把多行 cURL 拼回一行：浏览器「Copy as cURL (bash)」用反斜杠续行，
+            // cmd 风格用 ^ 续行；不拼的话 Cookie（-H / -b 在后续行）会被整行丢掉。
+            List<string> lines = new List<string>();
+            string[] rawLines = (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            StringBuilder joined = new StringBuilder();
+            foreach (string raw in rawLines)
+            {
+                string t = raw.Trim();
+                bool cont = t.EndsWith("\\", StringComparison.Ordinal) || t.EndsWith("^", StringComparison.Ordinal);
+                if (cont) t = t.Substring(0, t.Length - 1).TrimEnd();
+                if (joined.Length > 0) joined.Append(' ');
+                joined.Append(t);
+                if (cont) continue;
+                lines.Add(joined.ToString());
+                joined.Length = 0;
+            }
+            if (joined.Length > 0) lines.Add(joined.ToString());
+
             foreach (string raw in lines)
             {
                 string t = raw.Trim();
@@ -86,13 +125,42 @@ namespace PkgStudio
             return text.Substring(start, end - start);
         }
 
-        /// <summary>从 cURL 命令里取 -b / --cookie 后面整段 Cookie（百度 BDUSS、夸克等各不相同）。</summary>
+        /// <summary>
+        /// 从 cURL 命令里取 Cookie：支持 -b / --cookie，也支持浏览器「复制为 cURL」的 -H 'Cookie: ...'。
+        /// 百度是 BDUSS，夸克是 b-user-id / ctoken / __puus 等，不同网盘名字不一样。
+        /// </summary>
         public static string ExtractCurlCookie(string text)
         {
             int i = FindCurlOption(text, "-b");
             if (i < 0) i = FindCurlOption(text, "--cookie");
-            if (i < 0) return "";
-            int p = i + (text[i + 1] == '-' ? 8 : 2);
+            if (i >= 0)
+            {
+                int p = i + (text[i + 1] == '-' ? 8 : 2);
+                string v = ReadCurlValue(text, p);
+                if (v.Length > 0) return v;
+            }
+            // -H 'Cookie: a=1; b=2' / --header "cookie: ..."
+            foreach (string opt in new string[] { "-H", "--header" })
+            {
+                int pos = 0;
+                while (true)
+                {
+                    int h = FindCurlOption(text, opt, pos);
+                    if (h < 0) break;
+                    string val = ReadCurlValue(text, h + opt.Length);
+                    int colon = val.IndexOf(':');
+                    if (colon > 0 && val.Substring(0, colon).Trim()
+                        .Equals("cookie", StringComparison.OrdinalIgnoreCase))
+                        return val.Substring(colon + 1).Trim();
+                    pos = h + opt.Length;
+                }
+            }
+            return "";
+        }
+
+        /// <summary>取 cURL 选项后面的值，支持单/双引号和裸值。</summary>
+        private static string ReadCurlValue(string text, int p)
+        {
             while (p < text.Length && text[p] == ' ') p++;
             if (p >= text.Length) return "";
             if (text[p] == '"' || text[p] == '\'')
@@ -110,7 +178,12 @@ namespace PkgStudio
 
         private static int FindCurlOption(string text, string opt)
         {
-            int i = 0;
+            return FindCurlOption(text, opt, 0);
+        }
+
+        private static int FindCurlOption(string text, string opt, int start)
+        {
+            int i = Math.Max(0, start);
             while ((i = text.IndexOf(opt, i, StringComparison.Ordinal)) >= 0)
             {
                 bool beforeOk = i == 0 || text[i - 1] == ' ';
@@ -144,6 +217,28 @@ namespace PkgStudio
             return req;
         }
 
+        private static HttpWebResponse Send(HttpWebRequest req)
+        {
+            try
+            {
+                return (HttpWebResponse)req.GetResponse();
+            }
+            catch (WebException ex)
+            {
+                HttpWebResponse wr = ex.Response as HttpWebResponse;
+                if (wr == null) throw new Exception("请求失败：" + ex.Message);
+                int code = (int)wr.StatusCode;
+                if (code == 412)
+                    throw new Exception("服务器返回 412 Precondition Failed：这条直链要 Cookie 鉴权"
+                        + "（夸克等网盘通常必带）。请把包含 Cookie 的完整 cURL 粘进来（-b '...' 或 "
+                        + "-H 'Cookie: ...'）；已经带了 Cookie 还 412，多半是直链过期了，回网盘重新生成。");
+                if (code == 416)
+                    throw new Exception("服务器返回 416（请求的区间超出文件大小）。");
+                throw new Exception("服务器返回 HTTP " + code + "（" + wr.StatusDescription
+                    + "）：直链可能已过期或被拒绝。");
+            }
+        }
+
         /// <summary>只读取远端文件开头 bytes 字节，读够就断开。</summary>
         public static byte[] DownloadHead(string url, long bytes, string cookie,
             Action<long, long> progress, Func<bool> cancelled)
@@ -151,7 +246,7 @@ namespace PkgStudio
             using (MemoryStream ms = new MemoryStream())
             {
                 HttpWebRequest req = MakeRequest(url, cookie, 0, bytes - 1);
-                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (HttpWebResponse resp = Send(req))
                 using (Stream rs = resp.GetResponseStream())
                 {
                     byte[] buf = new byte[131072];
@@ -172,6 +267,64 @@ namespace PkgStudio
         }
 
         /// <summary>
+        /// 下载开头 bytes 字节到本地文件（压缩包分卷直取用）。
+        /// 服务器 Range 只能给到文件尾时（首卷比请求的小）就拿多少算多少。
+        /// </summary>
+        public static long DownloadFileHead(string url, string cookie, long bytes, string destPath,
+            Action<long> onChunk, Func<bool> cancelled)
+        {
+            string dir = Path.GetDirectoryName(destPath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            long written = 0;
+            try
+            {
+                HttpWebRequest req = MakeRequest(url, cookie, 0, bytes - 1);
+                using (HttpWebResponse resp = Send(req))
+                using (Stream rs = resp.GetResponseStream())
+                using (FileStream fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+                {
+                    byte[] buf = new byte[262144];
+                    while (written < bytes)
+                    {
+                        if (cancelled != null && cancelled()) break;
+                        int want = (int)Math.Min(buf.Length, bytes - written);
+                        int n = rs.Read(buf, 0, want);
+                        if (n <= 0) break;
+                        fs.Write(buf, 0, n);
+                        written += n;
+                        if (onChunk != null) onChunk(n);
+                    }
+                }
+                return written;
+            }
+            catch (Exception ex)
+            {
+                // Range 超出文件大小时退回整段 GET（文件本身比请求的 bytes 小）
+                if (written == 0 && ex.Message.IndexOf("416", StringComparison.Ordinal) >= 0)
+                {
+                    HttpWebRequest req = MakeRequest(url, cookie, -1, -2);
+                    using (HttpWebResponse resp = Send(req))
+                    using (Stream rs = resp.GetResponseStream())
+                    using (FileStream fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+                    {
+                        byte[] buf = new byte[262144];
+                        while (written < bytes)
+                        {
+                            if (cancelled != null && cancelled()) break;
+                            int n = rs.Read(buf, 0, buf.Length);
+                            if (n <= 0) break;
+                            fs.Write(buf, 0, n);
+                            written += n;
+                            if (onChunk != null) onChunk(n);
+                        }
+                    }
+                    return written;
+                }
+                throw;
+            }
+        }
+
+        /// <summary>
         /// 严格区间下载：只接受 206 Partial Content，服务器回 200 就直接报错，
         /// 避免把整个文件从头写进条目位置造成错位。
         /// </summary>
@@ -180,7 +333,7 @@ namespace PkgStudio
         {
             long expected = end - start + 1;
             HttpWebRequest req = MakeRequest(url, cookie, start, end);
-            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (HttpWebResponse resp = Send(req))
             {
                 if (resp.StatusCode != HttpStatusCode.PartialContent)
                     throw new Exception("直链不支持分段下载（返回 HTTP " + (int)resp.StatusCode
@@ -219,13 +372,22 @@ namespace PkgStudio
             if (head.Length < 8) throw new Exception("没有取到数据，直链可能已失效");
             if (downloaded != null) downloaded(head.Length);
             if (cancelled != null && cancelled()) throw new OperationCanceledException();
+            return ReadPkgRanges(url, cookie, head, item, log, downloaded, cancelled) + head.Length;
+        }
 
-            // 不是 pkg：压缩包要连续数据，交给「本地压缩分块提取」流程更合适
+        /// <summary>
+        /// 已经拿到（或由外层探测出）PKG 前缀 head（从偏移 0 开始），只补齐生成解锁包需要的条目。
+        /// 返回额外下载的字节数（不含 head）。
+        /// </summary>
+        public static long ReadPkgRanges(string url, string cookie, byte[] head, GameItem item,
+            Action<string> log, Action<long> downloaded, Func<bool> cancelled)
+        {
+            // 不是 pkg：压缩包要连续数据，交给「本地压缩分块提取」或远端压缩包流程
             if (!(head[0] == 0x7F && head[1] == 0x43 && head[2] == 0x4E && head[3] == 0x54))
             {
                 string sig = BitConverter.ToString(head, 0, Math.Min(8, head.Length));
-                throw new Exception("直链开头不是 .pkg（" + sig + "）。若是 7z / zip / rar 分卷压缩包，"
-                    + "请下载到本地后用「本地压缩分块提取」，无需整体解压。");
+                throw new Exception("直链开头不是 .pkg（" + sig + "）。若是压缩包，请下载到本地后用"
+                    + "「本地压缩分块提取」，无需整体解压。");
             }
 
             string err;
@@ -236,14 +398,14 @@ namespace PkgStudio
             RangeBuffer buf = new RangeBuffer();
             buf.Put(0, head);
             List<ByteRange> ranges = lay.NeededRanges();
-            long dl = head.Length;
+            long added = 0;
             foreach (ByteRange r in ranges)
             {
                 if (cancelled != null && cancelled()) throw new OperationCanceledException();
-                if (buf.Has(r.Start, checked((int)r.Length))) continue;
+                if (r.Start >= 0 && r.End <= head.Length) continue; // 已经在前缀里了
                 byte[] data = DownloadRangeStrict(url, r.Start, r.End - 1, cookie, cancelled);
                 buf.Put(r.Start, data);
-                dl += data.Length;
+                added += data.Length;
                 if (downloaded != null) downloaded(data.Length);
                 if (log != null) log("按需补齐 @" + r.Start.ToString("X", CultureInfo.InvariantCulture)
                     + "  " + data.Length + " B");
@@ -251,7 +413,7 @@ namespace PkgStudio
 
             PkgNeeded.FillFrom(delegate(long off, int cnt) { return buf.Read(off, cnt); },
                 lay.TotalSize, item, "网盘直取");
-            return dl;
+            return added;
         }
     }
 }

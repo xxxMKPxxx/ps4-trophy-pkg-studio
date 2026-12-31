@@ -29,15 +29,18 @@
   「空记录」，进而全主机奖杯操作报 NP-32339-0
 - 顺序表文件按 `trophy_order_<TITLE_ID>.csv` 命名放在输出目录即随包打入
 - **高级模式**（顶栏按钮）：移植自 Trophy Unlocker Pro 的「网盘批量提取」，并扩展本地分块按需读取：
-  - **网盘批量提取**：每行一条直链或整段 cURL 命令（自动拆 URL / `-b` Cookie / 行末 `|密码`），
-    支持粘贴与导入 txt、去重；对 `.pkg` 直链先 Range 取 1 MB 读条目表，再只下载
+  - **网盘批量提取**：每行一条直链或整段 cURL 命令（多行 `\` / `^` 续行自动拼回一行，
+    自动拆 URL / `-b` 或 `-H 'Cookie: ...'` Cookie / 行末 `|密码`），支持粘贴与导入 txt、去重；
+    对 `.pkg` 直链先 Range 取 1 MB 读条目表，再只下载
     `param.sfo / nptitle.dat / npbind.dat / trophyNN.trp / icon0.png` 及 key3 解密所需的
-    `ENTRY_KEYS`，不下载整包即可生成解锁包
+    `ENTRY_KEYS`，不下载整包即可生成解锁包；对 RAR / ZIP 分卷直链按「下载量(MIB)」只下开头 N MB，
+    用内置 `UnRAR.exe` / Deflate 流式解出包内 PKG 的条目表与命中条目，数据不够自动翻倍重试。
+    夸克网盘直链必须带 Cookie，整段 cURL 粘进来即可（不带会 412）
   - **本地压缩分块提取**：选中或拖入分卷首卷，自动找齐 `.7z.001` / `.zip.001` / `.z01` /
     `.part1.rar` / `.r00` / `.pkg.001` / `.part1` 等同系列分卷；分块 PKG 走虚拟拼接流随机读，
     压缩包用内置 `native/7za.exe`、`native/UnRAR.exe` 列目录后流式输出，只消费「头部 + 条目表 + 命中条目」
     并立刻终止解压，不整体解压、不落地完整 PKG，读齐即调用 `PkgBuilder` 出包
-  - 诊断入口：`--probe-local <分块包首卷> <结果文件> [密码]`、`--probe-remote <直链> <结果文件> [Cookie]`
+  - 诊断入口：`--probe-local <分块包首卷> <结果文件> [密码]`、`--probe-remote <直链> <结果文件> [Cookie] [密码]`
 
 构建：`.github/workflows/studio.yml` 在 `windows-latest` 上编译，并把上游
 `TrophyUnlocker/Resources` 的 `.gp4` 工程、`orbis-pub-cmd.exe`、`CONTENTS.zip`

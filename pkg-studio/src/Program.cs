@@ -29,7 +29,8 @@ namespace PkgStudio
             // 诊断模式：PkgStudio.exe --probe-remote <直链> <结果文件> [Cookie] [密码]
             if (args.Length >= 4 && args[1] == "--probe-remote")
             {
-                ProbeRemote(args[2], args[3], args.Length >= 5 ? args[4] : "");
+                ProbeRemote(args[2], args[3], args.Length >= 5 ? args[4] : "",
+                    args.Length >= 6 ? args[5] : "");
                 return;
             }
 
@@ -111,7 +112,7 @@ namespace PkgStudio
             try { File.WriteAllText(outFile, sb.ToString(), Encoding.UTF8); } catch { }
         }
 
-        private static void ProbeRemote(string url, string outFile, string cookie)
+        private static void ProbeRemote(string url, string outFile, string cookie, string password)
         {
             StringBuilder sb = new StringBuilder();
             Stopwatch watch = Stopwatch.StartNew();
@@ -119,9 +120,10 @@ namespace PkgStudio
             try
             {
                 GameItem it = new GameItem { Origin = url, Source = "REMOTE" };
-                downloaded = RemoteFetch.ExtractRemotePkg(url, cookie, 100L * 1024 * 1024, it,
+                downloaded = RemoteArchive.Fetch(url, cookie, password, 100L * 1024 * 1024, it,
                     delegate (string m) { sb.AppendLine("log\t" + m); },
-                    null, null);
+                    delegate (long n) { downloaded += n; },
+                    null);
                 AppendItem(sb, it);
                 sb.AppendLine("downloaded_bytes=" + downloaded);
                 sb.AppendLine("elapsed_ms=" + watch.ElapsedMilliseconds);

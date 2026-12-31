@@ -180,7 +180,7 @@ namespace PkgStudio
             txtSize = MakeTextAt("100", 486, y, 70, false);
             tips.SetToolTip(txtSize, "pkg 直链先取 1MB 读条目表；压缩包直链按此上限顺序下载尝试");
             p.Controls.Add(txtSize);
-            Label hint = MakeLabelAt("百度免 Cookie，夸克粘贴 cURL 会自动带上", 574, y + 4, 380);
+            Label hint = MakeLabelAt("夸克直链须带 Cookie：粘含 -b 或 -H Cookie 的整段 cURL", 574, y + 4, 380);
             hint.ForeColor = Color.Gray;
             p.Controls.Add(hint);
 
@@ -347,13 +347,16 @@ namespace PkgStudio
                 try
                 {
                     GameItem item = new GameItem { Source = "REMOTE" };
-                    long got = RemoteFetch.ExtractRemotePkg(job.Url, job.Cookie, args.HeadBytes, item,
+                    if (string.IsNullOrEmpty(job.Cookie))
+                        ReportRemote(new RemoteTick { Log = "  未带 Cookie：夸克等网盘直链会返回 412，"
+                            + "请粘贴含 -b 或 -H 'Cookie: ...' 的完整 cURL" });
+                    long got = RemoteArchive.Fetch(job.Url, job.Cookie, job.Password, args.HeadBytes, item,
                         delegate (string m) { ReportRemote(new RemoteTick { Log = "  " + m }); },
                         null,
                         delegate { return remoteCancel; });
                     if (!item.Usable || !item.FilesLoaded)
                         throw new Exception("读到的元数据不完整（param/nptitle/npbind 缺件）");
-                    ReportRemote(new RemoteTick { Log = "  按需取回 " + FormatSize(got)
+                    ReportRemote(new RemoteTick { Log = "  本次下载 " + FormatSize(got)
                         + "，" + item.Title + " / " + item.TitleId });
                     string pkg = BuildOne(item, args.OutDir,
                         delegate (string m) { ReportRemote(new RemoteTick { Log = "  " + m }); });
@@ -652,13 +655,18 @@ namespace PkgStudio
                 Text =
 @"网盘批量提取
 1. 每行一条直链或整段 cURL 命令，支持「粘贴」与「导入txt」，自动去重。
-   行末可加 |密码 指定单条解压密码；cURL 里的 -b Cookie 会自动拆到 Cookie 列。
+   行末可加 |密码 指定单条解压密码；cURL 里的 Cookie 会自动拆到 Cookie 列
+   （-b / --cookie，以及浏览器「复制为 cURL」的 -H 'Cookie: ...' 都支持）。
 2. 对 .pkg 直链：先 Range 取开头 1MB 读 PKG 条目表，再只下载
    param.sfo / nptitle.dat / npbind.dat / trophyNN.trp / icon0.png 等命中条目
    以及解密所需的 ENTRY_KEYS，不下载整包；入口密钥按 PS4 key3 解密。
-3. 实测百度直链免 Cookie，夸克要把浏览器复制的整段 cURL 粘进来。
-   不支持 Range 的直链会直接报错；7z / 分卷压缩包请下载到本地走下一页签。
-4. 「下载量(MIB)」只对压缩包直链生效（顺序下载前 N MB 尝试定位 pkg 头）。
+3. 对 RAR / ZIP 分卷直链（.part1.rar / .part01.rar / .rar+.r00 / .zip / .zip.001）：
+   按「下载量(MIB)」下开头 N MB，用内置 UnRAR / Deflate 只解出包内 PKG 的
+   条目表与命中条目；数据不够自动翻倍重试（上限 2GB），不下载整个游戏。
+   7z / .7z.001 目录在压缩流末尾，在线只取片段走不通，请下载到本地走下一页签。
+4. 夸克网盘直链必须带 Cookie（不带会 412 Precondition Failed）：
+   请从网盘脚本复制包含 Cookie 的整段 cURL 粘进来；直链有时效，过期需重新生成。
+   百度直链自带签名，一般不用 Cookie。
 
 本地压缩分块提取
 1. 选中或拖入分卷首卷即可，自动按序找齐同系列全部分卷：

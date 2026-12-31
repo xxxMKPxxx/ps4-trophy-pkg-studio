@@ -204,7 +204,7 @@ namespace PkgStudio
         private static void ExtractPkgFromStream(string tool, string archive, string entryPath, string password,
             GameItem item, Action<string> log, Action<long> consumed, Func<bool> cancelled)
         {
-            using (StreamProc proc = StreamProc.Start(tool, BuildExtractArgs(isUnrar(tool), archive, entryPath, password)))
+            using (StreamProc proc = StreamProc.Start(tool, BuildExtractArgs(IsUnrar(tool), archive, entryPath, password)))
             {
                 Stream src = proc.StandardOutput;
                 RangeBuffer buf = new RangeBuffer();
@@ -281,12 +281,12 @@ namespace PkgStudio
                 throw new Exception("压缩包里未找到 param.sfo / nptitle.dat / npbind.dat 四件套，无法生成解锁包");
         }
 
-        private static bool isUnrar(string tool)
+        internal static bool IsUnrar(string tool)
         {
             return Path.GetFileName(tool).StartsWith("unrar", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static string BuildExtractArgs(bool unrar, string archive, string entryPath, string password)
+        internal static string BuildExtractArgs(bool unrar, string archive, string entryPath, string password)
         {
             if (unrar)
                 return "p -inul " + PwdArg(true, password) + Quote(archive) + " " + Quote(entryPath);
@@ -324,7 +324,7 @@ namespace PkgStudio
             @"^\s*[dD\.\-a-zA-Z]+\s+(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+(.+)$",
             RegexOptions.Compiled);
 
-        private static List<EntryInfo> ListRar(string tool, string archive, string password)
+        internal static List<EntryInfo> ListRar(string tool, string archive, string password)
         {
             List<EntryInfo> list = new List<EntryInfo>();
             // UnRAR 的 l -v 输出同时给大小和真实路径（本地 ANSI 代码页，RunText 已按工具选编码）
@@ -355,7 +355,7 @@ namespace PkgStudio
 
         private static byte[] ExtractBytes(string tool, string archive, string entryPath, string password)
         {
-            using (StreamProc proc = StreamProc.Start(tool, BuildExtractArgs(isUnrar(tool), archive, entryPath, password)))
+            using (StreamProc proc = StreamProc.Start(tool, BuildExtractArgs(IsUnrar(tool), archive, entryPath, password)))
             using (MemoryStream ms = new MemoryStream())
             {
                 byte[] buf = new byte[131072];
@@ -380,8 +380,8 @@ namespace PkgStudio
                 RedirectStandardError = true,
                 // 7za 输出 UTF-8；UnRAR 输出 Windows 本地 ANSI（中文系统为 GBK/CP936），
                 // 用 Encoding.Default 解码，否则含中文目录的 RAR 路径会变成乱码导致提取失败。
-                StandardOutputEncoding = isUnrar(tool) ? Encoding.Default : Encoding.UTF8,
-                StandardErrorEncoding = isUnrar(tool) ? Encoding.Default : Encoding.UTF8
+                StandardOutputEncoding = IsUnrar(tool) ? Encoding.Default : Encoding.UTF8,
+                StandardErrorEncoding = IsUnrar(tool) ? Encoding.Default : Encoding.UTF8
             };
             using (Process p = Process.Start(psi))
             {
@@ -408,7 +408,7 @@ namespace PkgStudio
             return b;
         }
 
-        private static int ReadSome(Stream s, byte[] buf, int off, int count)
+        internal static int ReadSome(Stream s, byte[] buf, int off, int count)
         {
             int got = 0;
             while (got < count)
@@ -437,7 +437,7 @@ namespace PkgStudio
         }
 
         /// <summary>7za/UnRAR 子进程，stdout 以二进制流按需消费，跑完或读齐后立刻结束。</summary>
-        private sealed class StreamProc : IDisposable
+        internal sealed class StreamProc : IDisposable
         {
             private readonly Process p;
             public Stream StandardOutput { get { return p.StandardOutput.BaseStream; } }

@@ -2,6 +2,18 @@
 
 本文件同时是 GitHub Release 的更新说明来源：发布 `v*` 标签时，工作流会取对应章节作为 Release 正文。
 
+## [未发布]
+
+### 网盘直取：夸克 Cookie 识别 + RAR/ZIP 分卷直链
+- 修复浏览器「复制为 cURL」（bash 多行 `\` 续行 / cmd `^` 续行）粘贴后只留下 URL、
+  Cookie 整段丢失的问题：现在先拼成一行再拆 URL / Cookie / 密码。
+- Cookie 提取新增 `-H 'Cookie: ...'` / `--header`，并自动还原 cmd 的 `^&` `^=` 等转义；
+  `-b` / `--cookie` 保持原样。
+- 412 Precondition Failed 给出明确原因与处理办法：夸克直链必须带 Cookie，带了还 412 多半是直链过期。
+- 网盘直取新增 RAR / ZIP 分卷直链（`.part01.rar` / `.part1.rar` / `.rar+.r00` / `.zip` / `.zip.001`）：
+  按「下载量(MIB)」只下开头 N MB，用内置 `UnRAR.exe` / Deflate 流式解出包内 PKG 的条目表与命中条目，
+  数据不够自动翻倍重试（上限 2 GB），不下载整个游戏、不落地完整 PKG。
+
 ## [v1.0.11] - 2026-12-31
 
 ### 高级模式：移植网盘批量提取 + 本地压缩分块按需读取
