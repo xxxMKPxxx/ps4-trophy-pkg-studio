@@ -49,8 +49,13 @@ namespace PkgStudio
                     long newEnd = Math.Max(cur.End, s.End);
                     byte[] buf = new byte[newEnd - cur.Offset];
                     Buffer.BlockCopy(cur.Data, 0, buf, 0, cur.Data.Length);
-                    int copyFrom = (int)Math.Max(0, s.Offset - cur.Offset);
-                    Buffer.BlockCopy(s.Data, copyFrom, buf, (int)(s.Offset - cur.Offset), s.Data.Length - copyFrom);
+                    // s 的前面可能与 cur 重叠：从 s 里跳过 (cur.Offset - s.Offset)，
+                    // 再写到 buf 的 (s.Offset - cur.Offset) 处
+                    int skipFromS = checked((int)Math.Max(0, cur.Offset - s.Offset));
+                    int dstOffset = checked((int)Math.Max(0, s.Offset - cur.Offset));
+                    int copyLen = Math.Min(s.Data.Length - skipFromS, buf.Length - dstOffset);
+                    if (copyLen > 0)
+                        Buffer.BlockCopy(s.Data, skipFromS, buf, dstOffset, copyLen);
                     cur = new Segment { Offset = cur.Offset, Data = buf };
                 }
                 else
