@@ -20,6 +20,18 @@ namespace PkgStudio
                 Probe(args[2], args[3]);
                 return;
             }
+            // 诊断模式：PkgStudio.exe --probe-local <分块包首卷> <结果文件> [密码]
+            if (args.Length >= 4 && args[1] == "--probe-local")
+            {
+                ProbeLocal(args[2], args[3], args.Length >= 5 ? args[4] : "");
+                return;
+            }
+            // 诊断模式：PkgStudio.exe --probe-remote <直链> <结果文件> [Cookie] [密码]
+            if (args.Length >= 4 && args[1] == "--probe-remote")
+            {
+                ProbeRemote(args[2], args[3], args.Length >= 5 ? args[4] : "");
+                return;
+            }
 
             // 兜底：任何未捕获异常（包括 BeginInvoke 回调里的）都写日志再显示，
             // 不再悄悄闪退——用户能拿到具体错误，也好定位。
@@ -72,6 +84,69 @@ namespace PkgStudio
                 sb.AppendLine("exception=" + ex);
             }
             try { File.WriteAllText(outFile, sb.ToString(), Encoding.UTF8); } catch { }
+        }
+
+        private static void ProbeLocal(string firstVolume, string outFile, string password)
+        {
+            StringBuilder sb = new StringBuilder();
+            Stopwatch watch = Stopwatch.StartNew();
+            long consumed = 0;
+            try
+            {
+                GameItem it = new GameItem { Origin = firstVolume, Source = "LOCAL" };
+                LocalArchive.Fill(firstVolume, password, it,
+                    delegate (string m) { sb.AppendLine("log\t" + m); },
+                    delegate (long n) { consumed += n; },
+                    null);
+                AppendItem(sb, it);
+                sb.AppendLine("consumed_bytes=" + consumed);
+                sb.AppendLine("elapsed_ms=" + watch.ElapsedMilliseconds);
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine("exception=" + ex);
+                sb.AppendLine("consumed_bytes=" + consumed);
+                sb.AppendLine("elapsed_ms=" + watch.ElapsedMilliseconds);
+            }
+            try { File.WriteAllText(outFile, sb.ToString(), Encoding.UTF8); } catch { }
+        }
+
+        private static void ProbeRemote(string url, string outFile, string cookie)
+        {
+            StringBuilder sb = new StringBuilder();
+            Stopwatch watch = Stopwatch.StartNew();
+            long downloaded = 0;
+            try
+            {
+                GameItem it = new GameItem { Origin = url, Source = "REMOTE" };
+                downloaded = RemoteFetch.ExtractRemotePkg(url, cookie, 100L * 1024 * 1024, it,
+                    delegate (string m) { sb.AppendLine("log\t" + m); },
+                    null, null);
+                AppendItem(sb, it);
+                sb.AppendLine("downloaded_bytes=" + downloaded);
+                sb.AppendLine("elapsed_ms=" + watch.ElapsedMilliseconds);
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine("exception=" + ex);
+                sb.AppendLine("downloaded_bytes=" + downloaded);
+                sb.AppendLine("elapsed_ms=" + watch.ElapsedMilliseconds);
+            }
+            try { File.WriteAllText(outFile, sb.ToString(), Encoding.UTF8); } catch { }
+        }
+
+        private static void AppendItem(StringBuilder sb, GameItem it)
+        {
+            sb.AppendLine("title=" + it.Title);
+            sb.AppendLine("title_id=" + it.TitleId);
+            sb.AppendLine("category=" + it.Category);
+            sb.AppendLine("files_loaded=" + it.FilesLoaded);
+            sb.AppendLine("param=" + (it.Param == null ? "null" : it.Param.Length.ToString()));
+            sb.AppendLine("nptitle=" + (it.Nptitle == null ? "null" : it.Nptitle.Length.ToString()));
+            sb.AppendLine("npbind=" + (it.Npbind == null ? "null" : it.Npbind.Length.ToString()));
+            sb.AppendLine("trophy=" + (it.Trophy == null ? "null" : it.Trophy.Length.ToString()));
+            sb.AppendLine("trophies=" + (it.Trophies == null ? 0 : it.Trophies.Count));
+            sb.AppendLine("trophy_head=" + Hex(it.Trophy, 8));
         }
 
         private static string Hex(byte[] b, int n)
