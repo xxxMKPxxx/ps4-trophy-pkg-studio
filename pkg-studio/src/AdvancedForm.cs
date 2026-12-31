@@ -114,6 +114,17 @@ namespace PkgStudio
                 tabs.Controls.Add(b);
             }
             top.Controls.Add(tabs);
+            chkAddToList = new CheckBox
+            {
+                Text = "提取后加入主列表",
+                Checked = true,
+                AutoSize = true,
+                Location = new Point(800, 14),
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                Cursor = Cursors.Hand
+            };
+            tips.SetToolTip(chkAddToList, "提取成功后顺带把游戏加入主界面列表，方便继续改时间或手动生成");
+            top.Controls.Add(chkAddToList);
 
             tabPanels[0] = BuildRemotePanel(outDir);
             tabPanels[1] = BuildLocalPanel(outDir);
@@ -209,19 +220,8 @@ namespace PkgStudio
                 gridRemote.Rows.Clear();
                 AddRemoteRow("");
             };
-            Button btnAddList = MakeBtn("加入主列表", 732, y, 96, 32);
-            chkAddToList = new CheckBox
-            {
-                Text = "提取后加入主列表",
-                Checked = true,
-                AutoSize = true,
-                Location = new Point(732, y + 36),
-                Cursor = Cursors.Hand
-            };
-            tips.SetToolTip(chkAddToList, "提取成功后顺带把游戏加入主界面列表，方便继续改时间或手动生成");
-            btnAddList.Visible = false;
             p.Controls.AddRange(new Control[] { btnRemoteStart, btnRemoteCancel, btnHelp, btnPaste, btnImport,
-                btnAddRow, btnDelRow, btnClear, chkAddToList });
+                btnAddRow, btnDelRow, btnClear });
 
             y = 352;
             barRemote = new ProgressBar { Location = new Point(0, y), Size = new Size(970, 18), Style = ProgressBarStyle.Continuous };

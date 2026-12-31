@@ -2,6 +2,24 @@
 
 本文件同时是 GitHub Release 的更新说明来源：发布 `v*` 标签时，工作流会取对应章节作为 Release 正文。
 
+## [未发布]
+
+### 高级模式：移植网盘批量提取 + 本地压缩分块按需读取
+- 顶栏新增「高级模式」窗口，移植 Trophy Unlocker Pro 的「网盘批量提取」页签：
+  表格化逐行直链 / 整段 cURL（自动拆 URL、`-b` Cookie、行末 `|密码`），支持粘贴、导入 txt、
+  URL 去重、全局密码、下载量、状态实时回写、取消。
+- `.pkg` 直链按 Range 只读开头 1MB 解析条目表，再只下载命中的 `PARAM_SFO / NPTITLE_DAT / NPBIND_DAT /
+  trophyNN / ICON0_PNG` 与 key3 解密所需的 `ENTRY_KEYS`，不下载整包即可出解锁包；
+  复用 `PkgNeeded.FillFrom` 的 key3 解密与 `PkgBuilder` 生成流程。
+- 新增「本地压缩分块提取」：选中或拖入分卷首卷自动找齐同系列分卷
+  （`.7z.001` / `.zip.001` / `.z01` / `.part1.rar` / `.r00` / `.pkg.001` / `.part1` 等）。
+  分块 PKG 用 `ConcatStream` 虚拟拼接随机读；压缩分卷用内置 `native/7za.exe`、`native/UnRAR.exe`
+  列目录后流式输出，只消费「头部 + 条目表 + 命中条目」并立刻终止解压，不整体解压、不落地完整 PKG。
+- 诊断入口：`--probe-local <分块包首卷> <结果文件> [密码]`、`--probe-remote <直链> <结果文件> [Cookie]`。
+- 实测（26 MB 合集包 XDPX52873，24.5 MiB / 26,345,472 B）：
+  分块 PKG（26 块）消费 1.0 MB / 73 ms；7z 流式消费 3.5 MB / 203 ms；zip 流式消费 3.5 MB / 164 ms；
+  本地 Range HTTP 服务模拟网盘直取下载 1.0 MB / 77 ms。四种方式读出的 param/nptitle/npbind 与直接读原 PKG 完全一致。
+
 ## [v1.0.10] - 2026-12-26
 
 ### 修复与界面
