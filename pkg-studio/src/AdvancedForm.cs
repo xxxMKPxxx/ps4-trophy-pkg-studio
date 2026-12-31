@@ -760,7 +760,7 @@ namespace PkgStudio
 
         private static void AppendLog(TextBox box, string text)
         {
-            if (box.InvokeRequired) { box.BeginInvoke(new Action<string>(AppendLog), box, text); return; }
+            if (box.InvokeRequired) { box.BeginInvoke(new Action<TextBox, string>(AppendLog), box, text); return; }
             box.AppendText(text + Environment.NewLine);
             if (box.TextLength > 40000) box.Text = box.Text.Substring(box.TextLength - 20000);
         }

@@ -143,7 +143,7 @@ namespace PkgStudio
             {
                 using (ConcatStream cs = ConcatStream.FromFiles(volumes))
                 {
-                    byte[] head = ReadExact(cs, 0, Math.Min(1024L * 1024, cs.Length));
+                    byte[] head = ReadExact(cs, 0, checked((int)Math.Min(1024L * 1024, cs.Length)));
                     string err;
                     PkgLayout lay = PkgLayout.Parse(head, out err);
                     if (lay == null)
