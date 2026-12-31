@@ -47,6 +47,11 @@ namespace PkgStudio
                 if (downloaded != null) downloaded(n);
             };
 
+            RemoteFetch.VolumeInfo vol = RemoteFetch.VolumeOf(url);
+            if (vol != null && vol.Index > 1)
+                throw new Exception("这条直链是分卷序列的第 " + vol.Index
+                    + " 卷，同系列只需要第 1 卷（part01 / .001）的直链，请只贴首卷 URL。");
+
             long probeBytes = Math.Min(downloadBytes, 1024L * 1024);
             if (probeBytes < 0x10000) probeBytes = 0x10000;
             byte[] probe = RemoteFetch.DownloadHead(url, probeBytes, cookie, null, cancelled);

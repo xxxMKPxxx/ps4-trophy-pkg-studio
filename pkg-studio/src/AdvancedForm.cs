@@ -319,6 +319,36 @@ namespace PkgStudio
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+
+            // 整段 cURL 列表常把 part01..part15 全粘进来：同系列分卷只要首卷，
+            // 其余行直接跳过，否则每个分卷都会白下一遍再失败。
+            Dictionary<string, List<RemoteJob>> groups = new Dictionary<string, List<RemoteJob>>(StringComparer.OrdinalIgnoreCase);
+            foreach (RemoteJob j in jobs)
+            {
+                RemoteFetch.VolumeInfo v = RemoteFetch.VolumeOf(j.Url);
+                if (v == null) continue;
+                j.VolumeIndex = v.Index;
+                List<RemoteJob> g;
+                if (!groups.TryGetValue(v.Series, out g))
+                {
+                    g = new List<RemoteJob>();
+                    groups[v.Series] = g;
+                }
+                g.Add(j);
+            }
+            foreach (KeyValuePair<string, List<RemoteJob>> kv in groups)
+            {
+                if (kv.Value.Count <= 1) continue;
+                int min = int.MaxValue;
+                foreach (RemoteJob j in kv.Value) if (j.VolumeIndex < min) min = j.VolumeIndex;
+                foreach (RemoteJob j in kv.Value)
+                {
+                    if (j.VolumeIndex == min) continue;
+                    j.Skip = true;
+                    j.SkipReason = "同系列分卷，只需首卷 part" + min.ToString("00");
+                }
+            }
+
             string outDir = ResolveOut(txtOut.Text);
             Directory.CreateDirectory(outDir);
             long headBytes = 100L * 1024 * 1024;
@@ -342,6 +372,16 @@ namespace PkgStudio
             {
                 if (remoteCancel) break;
                 RemoteJob job = args.Jobs[i];
+                if (job.Skip)
+                {
+                    ReportRemote(new RemoteTick { Row = job.Row, State = "跳过", Result = job.SkipReason });
+                    int skipPct = (int)((i + 1) * 100L / args.Jobs.Count);
+                    remoteWorker.ReportProgress(skipPct, new RemoteTick
+                    {
+                        Status = "第 " + (i + 1) + "/" + args.Jobs.Count + " 条  成功 " + ok + " / 失败 " + fail
+                    });
+                    continue;
+                }
                 ReportRemote(new RemoteTick { Row = job.Row, State = "处理中", Result = "",
                     Log = "[" + (i + 1) + "/" + args.Jobs.Count + "] " + job.Url });
                 try
@@ -814,6 +854,8 @@ namespace PkgStudio
         private sealed class RemoteJob
         {
             public int Row; public string Url; public string Cookie; public string Password;
+            public int VolumeIndex;
+            public bool Skip; public string SkipReason;
         }
         private sealed class RemoteArgs
         {

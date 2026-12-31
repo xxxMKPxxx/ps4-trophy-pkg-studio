@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace PkgStudio
 {
@@ -19,6 +20,70 @@ namespace PkgStudio
             public string Url = "";
             public string Cookie = "";
             public string Password = "";
+        }
+
+        public sealed class VolumeInfo
+        {
+            public string Series = "";
+            public int Index;
+        }
+
+        /// <summary>
+        /// 识别 URL 指向的是不是压缩包/分块序列的第几卷：
+        /// part01.rar / part1.rar、.rar.001 / .pkg.001 / .7z.001 / .zip.001、旧式 .r00 / .z01。
+        /// 不是分卷返回 null。
+        /// </summary>
+        public static VolumeInfo VolumeOf(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return null;
+            try
+            {
+                string name = "";
+                int qi = url.IndexOf('?');
+                string query = qi >= 0 ? url.Substring(qi + 1) : "";
+                foreach (string kv in query.Split('&'))
+                {
+                    int eq = kv.IndexOf('=');
+                    if (eq > 0 && kv.Substring(0, eq).Equals("filename", StringComparison.OrdinalIgnoreCase))
+                    {
+                        name = Uri.UnescapeDataString(kv.Substring(eq + 1).Replace('+', ' '));
+                        break;
+                    }
+                }
+                if (name.Length == 0)
+                {
+                    string path = qi >= 0 ? url.Substring(0, qi) : url;
+                    int slash = path.LastIndexOf('/');
+                    name = Uri.UnescapeDataString(slash >= 0 ? path.Substring(slash + 1) : path);
+                }
+                Match m = Regex.Match(name, @"^(.*)\.part(\d+)\.([A-Za-z0-9]+)$", RegexOptions.IgnoreCase);
+                if (m.Success)
+                    return new VolumeInfo
+                    {
+                        Series = m.Groups[1].Value.ToLowerInvariant() + "." + m.Groups[3].Value.ToLowerInvariant(),
+                        Index = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)
+                    };
+                m = Regex.Match(name, @"^(.*)\.(\d{3})$", RegexOptions.IgnoreCase);
+                if (m.Success)
+                    return new VolumeInfo
+                    {
+                        Series = m.Groups[1].Value.ToLowerInvariant(),
+                        Index = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)
+                    };
+                m = Regex.Match(name, @"^(.*)\.([rz])(\d{2})$", RegexOptions.IgnoreCase);
+                if (m.Success)
+                {
+                    int n = int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+                    bool isR = m.Groups[2].Value.Equals("r", StringComparison.OrdinalIgnoreCase);
+                    return new VolumeInfo
+                    {
+                        Series = m.Groups[1].Value.ToLowerInvariant() + "." + (isR ? "r" : "z"),
+                        Index = isR ? n : n + 1
+                    };
+                }
+            }
+            catch { }
+            return null;
         }
 
         public static CurlLine ParseLine(string line)
