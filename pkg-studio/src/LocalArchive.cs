@@ -229,9 +229,9 @@ namespace PkgStudio
                 if (lay == null) throw new Exception("包内 PKG 头部解析失败：" + err);
                 if (log != null) log("包内 PKG：" + lay.All.Count + " 条目，命中 " + lay.Targets.Count + " 个目标条目");
 
-                List<ByteRange> ranges = PkgLayout.Merge(AddRange(new List<ByteRange>(),
-                    new ByteRange(0, pos), lay.NeededRanges()));
-                SequentialPrefetch.ReadRanges(src, ranges, buf, consumed, cancelled);
+                // buf 已有 [0, pos)，从流当前位置 pos 续读剩余命中区间即可
+                List<ByteRange> ranges = lay.NeededRanges();
+                SequentialPrefetch.ReadRanges(src, pos, ranges, buf, consumed, cancelled);
                 proc.Stop(); // 立即终止，不再解压后面的游戏本体
                 if (cancelled != null && cancelled()) throw new OperationCanceledException();
                 PkgNeeded.FillFrom(delegate(long off, int cnt) { return buf.Read(off, cnt); },

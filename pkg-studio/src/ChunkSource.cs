@@ -307,41 +307,41 @@ namespace PkgStudio
         }
     }
 
-    /// <summary>
-    /// 顺序消费一条不可 Seek 的流（例如 7z -so 的 stdout），只把指定区间读进 RangeBuffer。
-    /// 遇到最后一个所需区间的末尾立刻停止，不解压游戏本体。
-    /// </summary>
-    internal static class SequentialPrefetch
-    {
-        public static void ReadRanges(Stream src, List<ByteRange> ranges, RangeBuffer buf,
-            Action<long> onConsumed, Func<bool> cancelled)
+        /// <summary>
+        /// 顺序消费一条不可 Seek 的流（例如 7z -so 的 stdout），只把指定区间读进 RangeBuffer。
+        /// startOffset 是流当前位置对应的原始文件偏移；遇到最后一个所需区间末尾立刻停止。
+        /// </summary>
+        internal static class SequentialPrefetch
         {
-            List<ByteRange> rs = PkgLayout.Merge(ranges);
-            if (rs.Count == 0) return;
-            long maxEnd = rs[rs.Count - 1].End;
-            long consumed = 0;
-            byte[] chunk = new byte[262144];
-            int ri = 0;
-            while (consumed < maxEnd)
+            public static void ReadRanges(Stream src, long startOffset, List<ByteRange> ranges,
+                RangeBuffer buf, Action<long> onDelta, Func<bool> cancelled)
             {
-                if (cancelled != null && cancelled()) return;
-                int want = (int)Math.Min(chunk.Length, maxEnd - consumed);
-                int n = src.Read(chunk, 0, want);
-                if (n <= 0) break;
-                long segStart = consumed;
-                long segEnd = consumed + n;
-                while (ri < rs.Count && rs[ri].End <= segStart) ri++;
-                for (int k = ri; k < rs.Count && rs[k].Start < segEnd; k++)
+                List<ByteRange> rs = PkgLayout.Merge(ranges);
+                if (rs.Count == 0) return;
+                long maxEnd = rs[rs.Count - 1].End;
+                long pos = startOffset;
+                byte[] chunk = new byte[262144];
+                int ri = 0;
+                while (pos < maxEnd)
                 {
-                    long from = Math.Max(segStart, rs[k].Start);
-                    long to = Math.Min(segEnd, rs[k].End);
-                    byte[] part = new byte[to - from];
-                    Buffer.BlockCopy(chunk, (int)(from - segStart), part, 0, part.Length);
-                    buf.Put(from, part);
+                    if (cancelled != null && cancelled()) return;
+                    int want = (int)Math.Min(chunk.Length, maxEnd - pos);
+                    int n = src.Read(chunk, 0, want);
+                    if (n <= 0) break;
+                    long segStart = pos;
+                    long segEnd = pos + n;
+                    while (ri < rs.Count && rs[ri].End <= segStart) ri++;
+                    for (int k = ri; k < rs.Count && rs[k].Start < segEnd; k++)
+                    {
+                        long from = Math.Max(segStart, rs[k].Start);
+                        long to = Math.Min(segEnd, rs[k].End);
+                        byte[] part = new byte[to - from];
+                        Buffer.BlockCopy(chunk, (int)(from - segStart), part, 0, part.Length);
+                        buf.Put(from, part);
+                    }
+                    pos = segEnd;
+                    if (onDelta != null) onDelta(n);
                 }
-                consumed = segEnd;
-                if (onConsumed != null) onConsumed(consumed);
             }
         }
-    }
 }
