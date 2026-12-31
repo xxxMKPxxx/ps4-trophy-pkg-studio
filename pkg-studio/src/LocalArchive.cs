@@ -320,11 +320,30 @@ namespace PkgStudio
             return list;
         }
 
+        private static readonly Regex ReRarList = new Regex(
+            @"^\s*[dD\.\-a-zA-Z]+\s+(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+(.+)$",
+            RegexOptions.Compiled);
+
         private static List<EntryInfo> ListRar(string tool, string archive, string password)
         {
             List<EntryInfo> list = new List<EntryInfo>();
-            string output = RunText(tool, "lb " + PwdArg(true, password) + Quote(archive));
+            // UnRAR 的 l -v 输出同时给大小和真实路径（本地 ANSI 代码页，RunText 已按工具选编码）
+            string output = RunText(tool, "l -v " + PwdArg(true, password) + Quote(archive));
             foreach (string raw in output.Replace("\r\n", "\n").Split('\n'))
+            {
+                Match m = ReRarList.Match(raw);
+                if (!m.Success) continue;
+                string path = m.Groups[2].Value.Trim();
+                if (path.Length == 0 || path.EndsWith("\\", StringComparison.Ordinal)) continue;
+                long sz;
+                if (long.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out sz))
+                    list.Add(new EntryInfo { Path = path, Size = sz });
+            }
+            if (list.Count > 0) return list;
+
+            // 兜底：老版本 UnRAR 或本地化格式变化时只取路径
+            string lb = RunText(tool, "lb " + PwdArg(true, password) + Quote(archive));
+            foreach (string raw in lb.Replace("\r\n", "\n").Split('\n'))
             {
                 string s = raw.Trim();
                 if (s.Length > 0 && !s.StartsWith("UnRAR", StringComparison.OrdinalIgnoreCase)
@@ -359,8 +378,10 @@ namespace PkgStudio
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8
+                // 7za 输出 UTF-8；UnRAR 输出 Windows 本地 ANSI（中文系统为 GBK/CP936），
+                // 用 Encoding.Default 解码，否则含中文目录的 RAR 路径会变成乱码导致提取失败。
+                StandardOutputEncoding = isUnrar(tool) ? Encoding.Default : Encoding.UTF8,
+                StandardErrorEncoding = isUnrar(tool) ? Encoding.Default : Encoding.UTF8
             };
             using (Process p = Process.Start(psi))
             {
