@@ -107,6 +107,15 @@ jobs:
           Copy-Item $sqlite "$out\" -Force
           Write-Host ("已放入 System.Data.SQLite.dll：{0:N0} 字节" -f ((Get-Item $sqlite).Length))
 
+          # 高级模式「本地压缩分块提取」用的流式解压工具：只提取所需文件，不整体解压
+          New-Item -ItemType Directory -Path "$out\native" -Force | Out-Null
+          foreach ($tool in @('7za.exe', 'UnRAR.exe')) {
+            $src = ".\pkg-studio\native\$tool"
+            if (-not (Test-Path $src)) { throw "缺 pkg-studio\native\$tool（本地压缩分块提取功能）" }
+            Copy-Item $src "$out\native\" -Force
+          }
+          Write-Host '已放入 native\7za.exe 与 native\UnRAR.exe'
+
           # 奖杯图标：打 pkg 时叠到游戏封面上，生成解锁器的 icon0.png
           $cup = '.\pkg-studio\assets\icon1.png'
           if (-not (Test-Path $cup)) { throw '缺 pkg-studio\assets\icon1.png（奖杯图标）' }

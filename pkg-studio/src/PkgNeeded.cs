@@ -53,138 +53,157 @@ namespace PkgStudio
         /// <summary>成功读到 param.sfo 返回 true；失败/不支持时返回 false 走原版 Read_PKG。</summary>
         public static bool Fill(GameItem it)
         {
-            Stopwatch watch = Stopwatch.StartNew();
             try
             {
                 using (FileStream fs = new FileStream(it.Origin, FileMode.Open, FileAccess.Read,
                            FileShare.ReadWrite, 1, FileOptions.RandomAccess))
                 {
-                    byte[] head = ReadAt(fs, 0, 0x40);
-                    if (head == null || head.Length < 0x40
-                        || head[0] != 0x7F || head[1] != 0x43 || head[2] != 0x4E || head[3] != 0x54)
-                        throw new Exception("不是 PS4 PKG（magic 不对）");
-
-                    uint count = BE32(head, 0x10);
-                    uint table = BE32(head, 0x18);
-                    if (count == 0 || count > 8192)
-                        throw new Exception("条目数异常: " + count);
-                    if ((long)table + (long)count * ENTRY_SIZE > fs.Length)
-                        throw new Exception("条目表超出文件范围");
-
-                    byte[] tableBytes = ReadAt(fs, table, checked((int)(count * ENTRY_SIZE)));
-                    List<Entry> targets = new List<Entry>();
-                    Entry keysEntry = null;
-
-                    for (int i = 0; i < count; i++)
-                    {
-                        byte[] raw = new byte[ENTRY_SIZE];
-                        Buffer.BlockCopy(tableBytes, i * ENTRY_SIZE, raw, 0, ENTRY_SIZE);
-                        Entry e = new Entry
-                        {
-                            Id = BE32(raw, 0),
-                            Flags1 = BE32(raw, 8),
-                            Flags2 = BE32(raw, 12),
-                            Offset = BE32(raw, 16),
-                            Size = BE32(raw, 20),
-                            Raw = raw
-                        };
-
-                        if (e.Id == ID_ENTRY_KEYS) keysEntry = e;
-                        if (e.Id == ID_PARAM_SFO || e.Id == ID_NPTITLE || e.Id == ID_NPBIND
-                            || e.Id == ID_ICON0 || (e.Id >= ID_TROPHY00 && e.Id <= ID_TROPHY99))
-                            targets.Add(e);
-                    }
-
-                    Log.Write("按需读取: " + (fs.Length / 1024 / 1024) + " MB / " + count + " 条目 / 命中 "
-                        + targets.Count + " 个目标条目");
-
-                    // 只要有一个加密目标条目，就需要 ENTRY_KEYS 和 0x2400 的解密数据
-                    bool needCrypto = false;
-                    foreach (Entry e in targets)
-                        if (e.Encrypted) needCrypto = true;
-
-                    byte[] passcodeData = null;
-                    byte[] keySeed3 = null;
-                    if (needCrypto)
-                    {
-                        passcodeData = PS4_Tools.Util.PS4PkgUtil.Decrypt(ReadAt(fs, 0x2400, 256));
-                        if (keysEntry == null || keysEntry.Size < 2048)
-                            throw new Exception("加密包缺少 ENTRY_KEYS，无法按需解密");
-                        byte[] keysBlob = ReadAt(fs, keysEntry.Offset, 2048);
-                        // seedDigest(32) + 7*digest(32) + 7*key(256)，取 key[3]
-                        byte[] encKey3 = new byte[256];
-                        Buffer.BlockCopy(keysBlob, 32 + 7 * 32 + 3 * 256, encKey3, 0, 256);
-                        keySeed3 = RsaDecryptKey3(encKey3);
-                    }
-
-                    List<KeyValuePair<int, byte[]>> trophies = new List<KeyValuePair<int, byte[]>>();
-                    foreach (Entry e in targets)
-                    {
-                        if (e.Size == 0)
-                            continue;                    // 0KB = 真的一条空数据，不等于“没读到”
-                        if (e.Size > MAX_TARGET_SIZE)
-                            throw new Exception("目标条目异常巨大: 0x" + e.Id.ToString("X4") + " / " + e.Size + "B");
-
-                        long off = e.Offset;             // 上游用 uint，大包靠后条目会错；目标条目都在前部
-                        if (off + e.Size > fs.Length)
-                            throw new Exception("目标条目超出文件范围: 0x" + e.Id.ToString("X4"));
-
-                        byte[] data = ReadAt(fs, off, (int)e.Size);
-                        if (e.Encrypted)
-                        {
-                            if (e.KeyIndex != 3)
-                                throw new Exception("暂不支持按需解密 key_index=" + e.KeyIndex);
-                            data = DecryptKey3(e, data, passcodeData, keySeed3);
-                        }
-
-                        switch (e.Id)
-                        {
-                            case ID_PARAM_SFO: it.Param = data; break;
-                            case ID_NPTITLE: it.Nptitle = data; break;
-                            case ID_NPBIND: it.Npbind = data; break;
-                            case ID_ICON0: it.Icon0 = data; break;
-                            default:
-                                trophies.Add(new KeyValuePair<int, byte[]>((int)(e.Id - ID_TROPHY00), data));
-                                break;
-                        }
-                    }
-
-                    if (trophies.Count > 0)
-                    {
-                        trophies.Sort(delegate (KeyValuePair<int, byte[]> a, KeyValuePair<int, byte[]> b)
-                        {
-                            return a.Key.CompareTo(b.Key);
-                        });
-                        it.Trophies = new List<byte[]>();
-                        foreach (KeyValuePair<int, byte[]> kv in trophies)
-                            it.Trophies.Add(kv.Value);
-                        it.Trophy = trophies[0].Value;
-                    }
-
-                    if (it.Param != null)
-                    {
-                        it.Title = Sfo.Get(it.Param, "TITLE");
-                        it.TitleId = Sfo.Get(it.Param, "TITLE_ID");
-                        it.ContentId = Sfo.Get(it.Param, "CONTENT_ID");
-                        it.Category = Sfo.Get(it.Param, "CATEGORY");
-                        it.AppVer = Sfo.Get(it.Param, "APP_VER");
-                        it.Kind = GameItem.KindOf(it.Category);
-                    }
-
-                    Log.Write("按需读取完成(" + watch.ElapsedMilliseconds + " ms): " + it.Title + " / " + it.TitleId
-                        + " / param=" + Size(it.Param)
-                        + " nptitle=" + Size(it.Nptitle)
-                        + " npbind=" + Size(it.Npbind)
-                        + " trophy=" + Size(it.Trophy)
-                        + " (共 " + (it.Trophies == null ? 0 : it.Trophies.Count) + " 个 TRP)");
-
-                    return it.Param != null;
+                    return FillFrom(delegate(long offset, int count) { return ReadAt(fs, offset, count); },
+                        fs.Length, it, "本地 PKG");
                 }
             }
             catch (Exception ex)
             {
                 Log.Write("按需读取失败，退回原版 Read_PKG: " + ex.Message);
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// 从任意数据源按需读取 PKG 条目并填入 GameItem。
+        /// readAt(offset, count) 必须返回精确 count 字节；totalSize 未知时可传 long.MaxValue。
+        /// 本地文件、本地分块虚拟流、网盘 Range、压缩包流式解压都走这一个入口。
+        /// </summary>
+        public static bool FillFrom(Func<long, int, byte[]> readAt, long totalSize, GameItem it, string tag)
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            try
+            {
+                byte[] head = readAt(0, 0x40);
+                if (head == null || head.Length < 0x40
+                    || head[0] != 0x7F || head[1] != 0x43 || head[2] != 0x4E || head[3] != 0x54)
+                    throw new Exception("不是 PS4 PKG（magic 不对）");
+
+                uint count = BE32(head, 0x10);
+                uint table = BE32(head, 0x18);
+                if (count == 0 || count > 8192)
+                    throw new Exception("条目数异常: " + count);
+                if ((long)table + (long)count * ENTRY_SIZE > totalSize)
+                    throw new Exception("条目表超出文件范围");
+
+                byte[] tableBytes = readAt(table, checked((int)(count * ENTRY_SIZE)));
+                List<Entry> targets = new List<Entry>();
+                Entry keysEntry = null;
+
+                for (int i = 0; i < count; i++)
+                {
+                    byte[] raw = new byte[ENTRY_SIZE];
+                    Buffer.BlockCopy(tableBytes, i * ENTRY_SIZE, raw, 0, ENTRY_SIZE);
+                    Entry e = new Entry
+                    {
+                        Id = BE32(raw, 0),
+                        Flags1 = BE32(raw, 8),
+                        Flags2 = BE32(raw, 12),
+                        Offset = BE32(raw, 16),
+                        Size = BE32(raw, 20),
+                        Raw = raw
+                    };
+
+                    if (e.Id == ID_ENTRY_KEYS) keysEntry = e;
+                    if (e.Id == ID_PARAM_SFO || e.Id == ID_NPTITLE || e.Id == ID_NPBIND
+                        || e.Id == ID_ICON0 || (e.Id >= ID_TROPHY00 && e.Id <= ID_TROPHY99))
+                        targets.Add(e);
+                }
+
+                Log.Write("按需读取(" + tag + "): " + (totalSize == long.MaxValue ? "流式" : (totalSize / 1024 / 1024) + " MB")
+                    + " / " + count + " 条目 / 命中 " + targets.Count + " 个目标条目");
+
+                // 只要有一个加密目标条目，就需要 ENTRY_KEYS 和 0x2400 的解密数据
+                bool needCrypto = false;
+                foreach (Entry e in targets)
+                    if (e.Encrypted) needCrypto = true;
+
+                byte[] passcodeData = null;
+                byte[] keySeed3 = null;
+                if (needCrypto)
+                {
+                    passcodeData = PS4_Tools.Util.PS4PkgUtil.Decrypt(readAt(0x2400, 256));
+                    if (keysEntry == null || keysEntry.Size < 2048)
+                        throw new Exception("加密包缺少 ENTRY_KEYS，无法按需解密");
+                    byte[] keysBlob = readAt(keysEntry.Offset, 2048);
+                    // seedDigest(32) + 7*digest(32) + 7*key(256)，取 key[3]
+                    byte[] encKey3 = new byte[256];
+                    Buffer.BlockCopy(keysBlob, 32 + 7 * 32 + 3 * 256, encKey3, 0, 256);
+                    keySeed3 = RsaDecryptKey3(encKey3);
+                }
+
+                List<KeyValuePair<int, byte[]>> trophies = new List<KeyValuePair<int, byte[]>>();
+                foreach (Entry e in targets)
+                {
+                    if (e.Size == 0)
+                        continue;                    // 0KB = 真的一条空数据，不等于“没读到”
+                    if (e.Size > MAX_TARGET_SIZE)
+                        throw new Exception("目标条目异常巨大: 0x" + e.Id.ToString("X4") + " / " + e.Size + "B");
+
+                    long off = e.Offset;             // 上游用 uint，大包靠后条目会错；目标条目都在前部
+                    if (totalSize != long.MaxValue && off + e.Size > totalSize)
+                        throw new Exception("目标条目超出文件范围: 0x" + e.Id.ToString("X4"));
+
+                    byte[] data = readAt(off, (int)e.Size);
+                    if (e.Encrypted)
+                    {
+                        if (e.KeyIndex != 3)
+                            throw new Exception("暂不支持按需解密 key_index=" + e.KeyIndex);
+                        data = DecryptKey3(e, data, passcodeData, keySeed3);
+                    }
+
+                    switch (e.Id)
+                    {
+                        case ID_PARAM_SFO: it.Param = data; break;
+                        case ID_NPTITLE: it.Nptitle = data; break;
+                        case ID_NPBIND: it.Npbind = data; break;
+                        case ID_ICON0: it.Icon0 = data; break;
+                        default:
+                            trophies.Add(new KeyValuePair<int, byte[]>((int)(e.Id - ID_TROPHY00), data));
+                            break;
+                    }
+                }
+
+                if (trophies.Count > 0)
+                {
+                    trophies.Sort(delegate (KeyValuePair<int, byte[]> a, KeyValuePair<int, byte[]> b)
+                    {
+                        return a.Key.CompareTo(b.Key);
+                    });
+                    it.Trophies = new List<byte[]>();
+                    foreach (KeyValuePair<int, byte[]> kv in trophies)
+                        it.Trophies.Add(kv.Value);
+                    it.Trophy = trophies[0].Value;
+                }
+
+                if (it.Param != null)
+                {
+                    it.Title = Sfo.Get(it.Param, "TITLE");
+                    it.TitleId = Sfo.Get(it.Param, "TITLE_ID");
+                    it.ContentId = Sfo.Get(it.Param, "CONTENT_ID");
+                    it.Category = Sfo.Get(it.Param, "CATEGORY");
+                    it.AppVer = Sfo.Get(it.Param, "APP_VER");
+                    it.Kind = GameItem.KindOf(it.Category);
+                }
+
+                Log.Write("按需读取完成(" + tag + ", " + watch.ElapsedMilliseconds + " ms): " + it.Title + " / " + it.TitleId
+                    + " / param=" + Size(it.Param)
+                    + " nptitle=" + Size(it.Nptitle)
+                    + " npbind=" + Size(it.Npbind)
+                    + " trophy=" + Size(it.Trophy)
+                    + " (共 " + (it.Trophies == null ? 0 : it.Trophies.Count) + " 个 TRP)");
+
+                return it.Param != null;
+            }
+            catch (Exception ex)
+            {
+                Log.Write("按需读取(" + tag + ")失败: " + ex.Message);
+                throw;
             }
         }
 

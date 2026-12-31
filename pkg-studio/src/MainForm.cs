@@ -312,6 +312,27 @@ namespace PkgStudio
             };
             tips.SetToolTip(btnTrophyEditor, "修改已解锁奖杯的时间戳（同时写 trophy.img 与 DB；CSV / psnine 导入，支持时间偏移）");
 
+            // 高级模式：网盘批量提取（pkg 直链 Range 直取）+ 本地压缩分块提取（7z/zip/rar 分卷、pkg 分块，不整体解压）
+            Button btnAdvanced = MakeButton("高级模式");
+            btnAdvanced.Click += delegate
+            {
+                SaveSettings();
+                string outDir = ResolveOutDir(txtOut.Text);
+                var adv = new AdvancedForm(TemplateDir, outDir, workRoot, chkFast.Checked,
+                    delegate (GameItem g)
+                    {
+                        Action add = delegate { AddRow(g); };
+                        if (InvokeRequired) BeginInvoke(add); else add();
+                    },
+                    delegate (string pkg)
+                    {
+                        Action<string> add = AddOutput;
+                        if (InvokeRequired) BeginInvoke(add, pkg); else AddOutput(pkg);
+                    });
+                adv.Show(this);
+            };
+            tips.SetToolTip(btnAdvanced, "网盘批量提取（pkg 直链按需 Range，不下载整包）与本地压缩分块提取（不整体解压直接出解锁包）");
+
             Label lblHost = MakeLabel("PS4 IP");
             txtHost = MakeText(string.IsNullOrWhiteSpace(AppSettings.LastIp) ? "192.168.1.10" : AppSettings.LastIp, 130);
             tips.SetToolTip(txtHost, "PS4 的 IP（会自动记住上次输入）");
@@ -330,6 +351,7 @@ namespace PkgStudio
             row1.Controls.Add(btnFtp);
             row1.Controls.Add(MakeSep());
             row1.Controls.Add(btnTrophyEditor);
+            row1.Controls.Add(btnAdvanced);
 
             // ---- 第二行 ----
             TableLayoutPanel row2 = new TableLayoutPanel();
