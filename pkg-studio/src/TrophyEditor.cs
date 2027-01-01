@@ -84,13 +84,16 @@ namespace PkgStudio
         {
             public readonly string Np;
             public readonly string Title;
-            public readonly string Progress;
+            public readonly DateTime? LastUnlockTime;   // tbl_trophy_title.time_last_unlocked（本地时间）
+            public readonly string LastUnlock;          // 显示用：yyyy-MM-dd HH:mm，没有则 —
             public readonly string LastSynced;
             public readonly string Cusa;
-            public string Label { get { return Title + "  " + Progress; } }
-            public GameEntry(string np, string title, string progress, string lastSynced, string cusa)
+            public string Label { get { return Title; } }
+            public GameEntry(string np, string title, DateTime? lastUnlock, string lastSynced, string cusa)
             {
-                Np = np; Title = title; Progress = progress; LastSynced = lastSynced; Cusa = cusa ?? "";
+                Np = np; Title = title; LastUnlockTime = lastUnlock;
+                LastUnlock = lastUnlock.HasValue ? lastUnlock.Value.ToString("yyyy-MM-dd HH:mm") : "—";
+                LastSynced = lastSynced ?? ""; Cusa = cusa ?? "";
             }
             public override string ToString() { return Label; }
         }
@@ -192,7 +195,7 @@ namespace PkgStudio
             lblStatus = new ToolStripStatusLabel("就绪");
             status.Items.Add(lblStatus);
 
-            // ---- 左侧：游戏/进度/编号 + 搜索 ----
+            // ---- 左侧：游戏/最后解锁时间/编号 + 搜索 ----
             Panel leftHeader = new Panel { Dock = DockStyle.Top, Height = 62, Padding = new Padding(10, 6, 10, 4) };
             Label gameLbl = new Label { Text = "游戏（奖杯集）", Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.MiddleLeft };
             txtSearch = new TextBox
@@ -215,9 +218,10 @@ namespace PkgStudio
                 MultiSelect = false,
                 BorderStyle = BorderStyle.FixedSingle
             };
-            lvSets.Columns.Add("游戏", 185);
-            lvSets.Columns.Add("进度", 58);
-            lvSets.Columns.Add("编号", 135);
+            lvSets.Columns.Add("游戏", 160);
+            lvSets.Columns.Add("最后解锁时间", 130);
+            lvSets.Columns.Add("编号", 128);
+            lvSets.ColumnClick += OnColumnClick;
             lvSets.SelectedIndexChanged += OnGameChanged;
 
             Panel leftPanel = new Panel { Dock = DockStyle.Fill };
@@ -374,7 +378,7 @@ namespace PkgStudio
             // Width - Panel2MinSize 之间」。等窗口尺寸确定后再统一设最小宽与初始位置。
             Load += delegate
             {
-                SetSplitBounds(outerSplit, 380, 260, 520);
+                SetSplitBounds(outerSplit, 440, 300, 520);
                 // 最小窗口 920 宽、外部分隔条拖到最右时，innerSplit 只有约 520 宽，
                 // 所以内侧两项最小宽之和必须留足余量，避免缩窗口时再触发越界
                 SetSplitBounds(innerSplit, innerSplit.Width - 310, 240, 240);
@@ -581,22 +585,71 @@ namespace PkgStudio
 
             using (Sqlite3 db = new Sqlite3(localDb, true))
             {
-                var t = db.Query("SELECT trophy_title_id, title, trophy_num, unlocked_trophy_num, IFNULL(time_last_synced,'') " +
+                var t = db.Query("SELECT trophy_title_id, title, IFNULL(time_last_unlocked,''), IFNULL(time_last_synced,'') " +
                                  "FROM tbl_trophy_title ORDER BY title COLLATE NOCASE");
                 for (int i = 1; i < t.Count; i++)
                 {
                     string np = t[i][0];
-                    string progress = t[i][3] + "/" + t[i][2];
                     string cusa;
                     npwrToCusa.TryGetValue(np, out cusa);
-                    allGames.Add(new GameEntry(np, t[i][1], progress, t[i][4], cusa));
+                    allGames.Add(new GameEntry(np, t[i][1], ParseDbLocal(t[i][2]), t[i][3], cusa));
                 }
             }
+            SortGames();
             ApplyGameFilter(prevNp);
             Log("读取到 " + allGames.Count + " 个奖杯集");
         }
 
-        /// <summary>左侧列表按游戏名 / 进度 / NPWR / CUSA 搜索过滤，并保持原选中项。</summary>
+        // 列排序：0=游戏名 1=最后解锁时间 2=编号；再点同一列切换升降序
+        private int sortColumn = 0;
+        private bool sortAscending = true;
+
+        private void OnColumnClick(object sender, ColumnClickEventArgs e)
+        {
+            if (e.Column == sortColumn)
+                sortAscending = !sortAscending;
+            else
+            {
+                sortColumn = e.Column;
+                sortAscending = true;
+            }
+            SortGames();
+            ApplyGameFilter();
+        }
+
+        private void SortGames()
+        {
+            Comparison<GameEntry> cmp;
+            if (sortColumn == 1)
+            {
+                cmp = delegate (GameEntry a, GameEntry b)
+                {
+                    int c = Nullable.Compare(a.LastUnlockTime, b.LastUnlockTime);
+                    if (c == 0) c = string.Compare(a.Np, b.Np, StringComparison.OrdinalIgnoreCase);
+                    return c;
+                };
+            }
+            else if (sortColumn == 2)
+            {
+                cmp = delegate (GameEntry a, GameEntry b)
+                {
+                    return string.Compare(a.Np, b.Np, StringComparison.OrdinalIgnoreCase);
+                };
+            }
+            else
+            {
+                cmp = delegate (GameEntry a, GameEntry b)
+                {
+                    int c = string.Compare(a.Title ?? "", b.Title ?? "", StringComparison.OrdinalIgnoreCase);
+                    if (c == 0) c = string.Compare(a.Np, b.Np, StringComparison.OrdinalIgnoreCase);
+                    return c;
+                };
+            }
+            allGames.Sort(cmp);
+            if (!sortAscending) allGames.Reverse();
+        }
+
+        /// <summary>左侧列表按游戏名 / 最后解锁时间 / NPWR / CUSA 搜索过滤，并保持原选中项。</summary>
         private void ApplyGameFilter(string preferNp = null)
         {
             string want = preferNp ?? selectedNp;
@@ -605,10 +658,10 @@ namespace PkgStudio
             ListViewItem selectItem = null;
             foreach (GameEntry ge in allGames)
             {
-                string hay = ge.Title + " " + ge.Progress + " " + ge.Np + " " + ge.Cusa;
+                string hay = ge.Title + " " + ge.LastUnlock + " " + ge.Np + " " + ge.Cusa;
                 if (kw.Length > 0 && hay.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0)
                     continue;
-                ListViewItem lvi = new ListViewItem(new string[] { ge.Title, ge.Progress, ge.Np });
+                ListViewItem lvi = new ListViewItem(new string[] { ge.Title, ge.LastUnlock, ge.Np });
                 lvi.Tag = ge;
                 lvi.Selected = false;
                 lvSets.Items.Add(lvi);

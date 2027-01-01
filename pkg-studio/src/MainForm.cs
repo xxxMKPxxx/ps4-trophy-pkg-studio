@@ -16,7 +16,10 @@ namespace PkgStudio
         private TextBox txtPort;
         private TextBox txtSearch;
         private TextBox txtOut;
-        private CheckBox chkFast;
+        private CheckBox chkSendPs4;
+        private Button btnSendPs4;
+        private string lastBuiltPkg;
+        private GameItem lastBuiltItem;
         private ToolStripStatusLabel lblStatus;
         private Button btnBuild;
         private readonly ToolTip tips = new ToolTip();
@@ -123,7 +126,6 @@ namespace PkgStudio
             AppSettings.LastIp = (txtHost.Text ?? "").Trim();
             AppSettings.FtpPort = (txtPort.Text ?? "").Trim();
             if (string.IsNullOrWhiteSpace(AppSettings.FtpPort)) AppSettings.FtpPort = "2121";
-            if (chkFast != null) AppSettings.FastMode = chkFast.Checked;
             AppSettings.Save();
         }
 
@@ -318,7 +320,7 @@ namespace PkgStudio
             {
                 SaveSettings();
                 string outDir = ResolveOutDir(txtOut.Text);
-                var adv = new AdvancedForm(TemplateDir, outDir, workRoot, chkFast.Checked,
+                var adv = new AdvancedForm(TemplateDir, outDir, workRoot,
                     delegate (GameItem g)
                     {
                         Action add = delegate { AddRow(g); };
@@ -357,10 +359,11 @@ namespace PkgStudio
             TableLayoutPanel row2 = new TableLayoutPanel();
             row2.Dock = DockStyle.Top;
             row2.Height = 38;
-            row2.ColumnCount = 5;
+            row2.ColumnCount = 6;
             row2.RowCount = 1;
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -375,15 +378,20 @@ namespace PkgStudio
             btnOut.Click += OnPickOutClick;
             tips.SetToolTip(btnOut, "选择输出文件夹");
 
-            chkFast = new CheckBox
+            chkSendPs4 = new CheckBox
             {
-                Text = "快速模式（Trophy Unlocker Pro 方式）",
+                Text = "打包后发送到 PS4 安装",
                 AutoSize = true,
-                Checked = AppSettings.FastMode,
+                Checked = false,
                 Margin = new Padding(12, 9, 8, 0),
                 Cursor = Cursors.Hand
             };
-            tips.SetToolTip(chkFast, "用 Trophy Unlocker Pro 的自动解锁方式生成 PKG（进包即自动全解锁；图标仍用现有合成方式）");
+            tips.SetToolTip(chkSendPs4, "生成 PKG 后立刻通过局域网发给 PS4 安装（主机需开 Remote Package Installer 端口 12800 或 GoldHEN Payload Server 9090；用上面填的 PS4 IP）");
+
+            btnSendPs4 = MakeButton("发送到 PS4");
+            btnSendPs4.Margin = new Padding(0, 4, 8, 0);
+            btnSendPs4.Click += OnSendPs4Click;
+            tips.SetToolTip(btnSendPs4, "把刚生成的 PKG 发送到 PS4 安装（同一条局域网 HTTP 通道）");
 
             btnBuild = MakeButton("生成 PKG", true);
             btnBuild.Click += OnBuildClick;
@@ -391,8 +399,9 @@ namespace PkgStudio
             row2.Controls.Add(lblOut, 0, 0);
             row2.Controls.Add(txtOut, 1, 0);
             row2.Controls.Add(btnOut, 2, 0);
-            row2.Controls.Add(chkFast, 3, 0);
-            row2.Controls.Add(btnBuild, 4, 0);
+            row2.Controls.Add(chkSendPs4, 3, 0);
+            row2.Controls.Add(btnSendPs4, 4, 0);
+            row2.Controls.Add(btnBuild, 5, 0);
 
             // Dock=Top 后加的在上，所以先加第二行
             bar.Controls.Add(row2);
@@ -1020,6 +1029,7 @@ namespace PkgStudio
             SetBusy(true, "开始打包…");
             int ok = 0, skip = 0, fail = 0;
             List<string> errs = new List<string>();
+            List<KeyValuePair<string, GameItem>> built = new List<KeyValuePair<string, GameItem>>();
 
             Log.Write("==== 开始打包 ====");
             Log.Write("模板目录: " + TemplateDir);
@@ -1088,11 +1098,13 @@ namespace PkgStudio
                     if (cur.RegRisk > 0)
                         Status("打包 " + cur.Title + "（⚠ " + cur.RegShort + "）…");
 
-                    bool fast = chkFast.Checked;
                     string pkg = await Task.Run(() => PkgBuilder.Build(cur, tpl, od, wr,
-                        delegate (string s) { }, fast));
+                        delegate (string s) { }));
 
                     AddOutput(pkg);
+                    lastBuiltPkg = pkg;
+                    lastBuiltItem = cur;
+                    built.Add(new KeyValuePair<string, GameItem>(pkg, cur));
                     Log.Write("打包成功: " + pkg);
                     ok++;
                 }
@@ -1113,6 +1125,64 @@ namespace PkgStudio
             SetBusy(false, "完成：成功 " + ok + "，跳过 " + skip + "，失败 " + fail);
             if (errs.Count > 0)
                 ShowErrors("打包失败", errs);
+
+            // 勾了「打包后发送到 PS4 安装」：把这次生成的包依次发给主机
+            if (chkSendPs4.Checked && built.Count > 0)
+                await SendPkgsAsync(built);
+        }
+
+        // ---------------- 发送到 PS4 安装 ----------------
+
+        private async void OnSendPs4Click(object sender, EventArgs e)
+        {
+            if (string.IsNullOrEmpty(lastBuiltPkg) || !File.Exists(lastBuiltPkg))
+            {
+                MessageBox.Show("还没有生成过 PKG，先生成一个再发。", "发送到 PS4 安装",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            List<KeyValuePair<string, GameItem>> one = new List<KeyValuePair<string, GameItem>>();
+            one.Add(new KeyValuePair<string, GameItem>(lastBuiltPkg, lastBuiltItem));
+            await SendPkgsAsync(one);
+        }
+
+        private async Task SendPkgsAsync(List<KeyValuePair<string, GameItem>> pkgs)
+        {
+            string host = (txtHost.Text ?? "").Trim();
+            if (host.Length == 0)
+            {
+                MessageBox.Show("先在上面填 PS4 的 IP", "发送到 PS4 安装",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            StringBuilder sb = new StringBuilder();
+            foreach (KeyValuePair<string, GameItem> kv in pkgs)
+            {
+                string pkg = kv.Key;
+                GameItem it = kv.Value;
+                Status("发送到 PS4 安装：" + Path.GetFileName(pkg) + " …");
+                try
+                {
+                    string name = it == null ? Path.GetFileNameWithoutExtension(pkg) : it.Title;
+                    string tid = it == null ? "" : it.TitleId;
+                    string cid = it == null ? "" : it.ContentId;
+                    string cat = it == null ? "gd" : it.Category;
+                    byte[] icon = it == null ? null : it.Icon0;
+                    string msg = await Task.Run(() => Ps4Sender.Send(host, pkg, name, tid, cid, cat, icon,
+                        delegate (string line) { Log.Write("[PS4发送] " + line); }));
+                    sb.AppendLine(Path.GetFileName(pkg) + "：" + msg.Split('\r')[0]);
+                    Log.Write("发送到 PS4: " + pkg + " → " + msg.Replace("\r\n", " | "));
+                }
+                catch (Exception ex)
+                {
+                    sb.AppendLine(Path.GetFileName(pkg) + "：发送失败 - " + FirstLine(ex.Message));
+                    Log.Write("发送到 PS4 失败: " + pkg + " → " + ex.Message);
+                }
+            }
+            Status("发送到 PS4 完成");
+            MessageBox.Show(sb.ToString()
+                + "\r\nPS4 会从这台电脑下载并安装（保持本程序开着；若主机报 0x80990033，检查电脑防火墙是否放行 9898 端口）。",
+                "发送到 PS4 安装", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void AddOutput(string path)

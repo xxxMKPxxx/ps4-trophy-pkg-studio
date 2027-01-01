@@ -20,7 +20,6 @@ namespace PkgStudio
     {
         private readonly string templateDir;
         private readonly string workRoot;
-        private readonly bool fastMode;
         private readonly Action<GameItem> onItemReady;
         private readonly Action<string> onOutput;
         private readonly ToolTip tips = new ToolTip();
@@ -56,12 +55,11 @@ namespace PkgStudio
         private const int R_NO = 0, R_URL = 1, R_PWD = 2, R_COOKIE = 3, R_STATE = 4, R_RESULT = 5;
         private const int L_NO = 0, L_PATH = 1, L_PWD = 2, L_STATE = 3, L_RESULT = 4;
 
-        public AdvancedForm(string templateDir, string outDir, string workRoot, bool fastMode,
+        public AdvancedForm(string templateDir, string outDir, string workRoot,
             Action<GameItem> onItemReady, Action<string> onOutput)
         {
             this.templateDir = templateDir;
             this.workRoot = workRoot;
-            this.fastMode = fastMode;
             this.onItemReady = onItemReady;
             this.onOutput = onOutput;
 
@@ -748,7 +746,7 @@ namespace PkgStudio
                 }
             }
             catch { }
-            string pkg = PkgBuilder.Build(item, templateDir, outDir, workRoot, log, fastMode);
+            string pkg = PkgBuilder.Build(item, templateDir, outDir, workRoot, log);
             log("已生成：" + pkg);
             return pkg;
         }

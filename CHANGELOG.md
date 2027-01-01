@@ -4,6 +4,27 @@
 
 ## [未发布]
 
+### 新功能：发送到 PS4 安装（移植自 Loopayeh/pkg-sender）
+- 主界面新增勾选框「打包后发送到 PS4 安装」与按钮「发送到 PS4」（发送最近生成的 PKG）。
+- 新增 `src/Ps4Sender.cs`：电脑端 TCP HTTP 文件服务（默认 9898，被占则顺延），
+  `/pkg`（完整文件 + Range）、`/pkg/pkg.pN`（BGFT 分片切片）、`/json/pkg.json`（GoldHEN 清单：
+  originalFileSize / packageDigest（PKG 0xFE0 起 32B）/ pieces），空载后保持服务直到下次发送或退出。
+- 主机模式自动识别：RPI（`GET :12800/api` 含 "Unsupported method"）→ `POST :12800/api/install`
+  `{"type":"direct","packages":["http://电脑:9898/pkg"]}`；否则 GoldHEN（`:9090/status` ready，或 9090/9021/9020 可连）→
+  向 binloader 注入内嵌 `native/ps4_dpi_payload.bin`（把电脑 IP + 回连端口打进 0xB4 标记处，发送可重试），
+  等主机 15s 回连后写安装信息（清单 URL / 标题 / CONTENT_ID / PS4+CATEGORY / 大小 / 图标）。
+- 电脑 IP 自动选与 PS4 同 /24 的网卡；`.csproj` 增加 `native/ps4_dpi_payload.bin` 内嵌资源。
+
+### 变更：去掉「快速模式（Trophy Unlocker Pro 方式）」
+- 去掉主界面 `chkFast`、`AppSettings.FastMode`、`PkgBuilder` 的 fastMode（eboot_fast.bin /
+  tu_list.txt / tu_slot.txt）、`AdvancedForm` 的 fastMode 参数、workflow 里拷 eboot_auto.bin 的步骤，
+  删除 `native/eboot_auto.bin`。现在只保留自研 UI eboot（与老工具 eboot 的对照标记 use-legacy-eboot 仍可用）。
+
+### 变更：「修改解锁时间」左侧列表：进度 → 最后奖杯解锁时间，支持点表头排序
+- 左栏列改为 游戏 / **最后解锁时间** / 编号；时间取 `tbl_trophy_title.time_last_unlocked`
+  （转本地时间显示 `yyyy-MM-dd HH:mm`，没有则 `—`），搜索也匹配这一列；左栏默认宽 380→440。
+- 点列标题排序：游戏名 / 最后解锁时间 / 编号，再点同一列切换升序/降序。
+
 ### 回退：移除「模板生成 / 伪造 npbind」——签名过不了主机验签（0x80551686）
 - 实测结论：用该游戏 nptitle 密钥重新加密签名块后，注册错误从 `0x80551685` 变成 `0x80551686`；
   etaHEN 错误表确认 `0x80551686 = SCE_NP_TROPHY_ERROR_NPCOMMSIGN_VERIFICATION_FAILURE`
