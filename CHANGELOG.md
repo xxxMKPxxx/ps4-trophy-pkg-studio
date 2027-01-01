@@ -2,199 +2,91 @@
 
 本文件同时是 GitHub Release 的更新说明来源：发布 `v*` 标签时，工作流会取对应章节作为 Release 正文。
 
-## [未发布]
+## [v1.0.13] - 2027-01-02
 
-### 变更：一键解锁完成后重新读取奖杯状态并显示白金是否解锁
-- 解锁器（unlocker-app）：新增 `refresh_after_auto()`——自动解锁全部跑完（或被 L1+○ 停止）后
-  立即 `api_refresh()` 逐杯重读 `sceNpTrophyGetTrophyInfo` 的 IsUnlocked，并检查 0 号白金杯；
-  日志记录 `refresh after auto: platinum unlocked=…`。
-- 完成面板新增一行：白金杯已解锁（绿）/ 白金杯未解锁（黄，提示可能还有其它奖杯未解，X 返回列表查看）。
-
-### 变更：「发送到 PS4」发送右侧输出文件列表里选中的 1 个或多个 PKG
-- 右侧「输出文件」列表开启多选（Ctrl/Shift），点「发送到 PS4」按选中项依次发送；
-  未选中时提示先选中；文件已不存在时提示并中止。
-- 每个输出项记录对应的 GameItem（用于标题/图标/CATEGORY），同路径重复生成自动去重；
-  AdvancedForm 产生的输出无 GameItem 时按 null 处理。
-- 输入输出文件的 CONTENT_ID 仍从 PKG 头 0x40 读（不受项来源影响）。
-
-### 修复：发送到 PS4 报「已安装相同应用」→ 发送失败（BGFT 2289）
-- 现象：GoldHEN 路径注入成功、清单也发出了，但主机通知里安装失败；klog：
-  `[BGFT] ERROR: [2289] SCE_BGFT_ERROR_SAME_APPLICATION_ALREADY_INSTALLED`
-  （Sekiro 等原游戏已安装的包必现）。
-- 原因：发给主机的 CONTENT_ID 用了**原游戏**的（源 appmeta param.sfo 的 CONTENT_ID），
-  BGFT 按 CONTENT_ID 第二段（CUSA13910…）认应用 → 原游戏已安装 → 直接拒绝。
-- 修复：新增 `Ps4Sender.ReadPkgContentId(pkgPath)` 读生成包文件头 0x40 起的 CONTENT_ID
-  （`EP3678-XDPX<id>_00-ADPOFE0000000001`），MainForm 发送时优先用它，读不到才退回 it.ContentId。
+### 新功能：发送到 PS4 安装（移植自 Loopayeh/pkg-sender）
+- 主界面新增勾选框「打包后发送到 PS4 安装」（本次生成的包依次全发）与按钮「发送到 PS4」。
+- 「发送到 PS4」发送右侧「输出文件」列表里选中的 **1 个或多个 PKG**（Ctrl/Shift 多选），
+  逐个发送并汇总结果；未选中时提示先选中；同一路径重复生成自动去重。
+- 新增 `src/Ps4Sender.cs`：电脑端 TCP HTTP 文件服务（默认 9898，被占则顺延），
+  `/pkg`（完整文件 + Range）、`/pkg/pkg.pN`（BGFT 分片切片）、`/json/pkg.json`（GoldHEN 清单：
+  originalFileSize / packageDigest（PKG 0xFE0 起 32B）/ pieces），发送完成后保持服务供主机异步下载。
+- 主机模式自动识别：RPI（`GET :12800/api` 含 "Unsupported method"）→ `POST :12800/api/install`
+  `{"type":"direct","packages":["http://电脑:9898/pkg"]}`；否则 GoldHEN（`:9090/status` ready，或
+  9090/9021/9020 可连）→ 向 binloader 注入内嵌 `native/ps4_dpi_payload.bin`（把电脑 IP + 回连端口
+  打进 0xB4 标记处，失败可重试），等主机 15s 回连后写安装信息（清单 URL / 标题 / CONTENT_ID /
+  PS4+CATEGORY / 大小 / 图标）。
+- 电脑 IP 自动选与 PS4 同 /24 的网卡；`.csproj` 增加 `native/ps4_dpi_payload.bin` 内嵌资源。
+- 修复：发给主机的 CONTENT_ID 改用**生成包自己的**（读 PKG 头 0x40 起的 36B，
+  `EP3678-XDPXxxxxx_00-ADPOFE0000000001`）。之前用原游戏的 CONTENT_ID，原游戏已安装时
+  BGFT 按 CONTENT_ID 第二段认应用，返回 `SCE_BGFT_ERROR_SAME_APPLICATION_ALREADY_INSTALLED`
+  （klog: `[BGFT] ERROR: [2289]`），界面表现为发送失败。
+  注意：同一 TITLE_ID 已装在主机上时再发仍会 2289，需先卸载旧包。
 
 ### 修复：单组游戏 npbind 服务标签非 0 时打出的包启动报 NP-34940-0（0x805516F7）
 - 现象：热血物语SP（NPWR37739，XDPX54520）/ 热血三国志 乱世风云（NPWR42899，XDPX46416）
-  两个包装上后启动报 `NP-34940-0`（Cannot start application），解锁器日志里没有任何运行记录。
+  两个包装上后启动报 `NP-34940-0`（无法启动应用程序），解锁器日志里没有任何运行记录。
 - 原因：这两个游戏的 `npbind.dat` 只有一块但 NP Service Label 是 `'1'`（不是常见的 `'0'`）。
   包内 `sce_sys/trophy/trophyNN.trp` 的编号 NN 必须等于这个服务标签；PkgBuilder 以前一律写
-  `trophy00.trp`（gp4 里也写死），系统启动时的 promote 校验
-  （`sceNpTrophyVshPromoteCheckRecoveryRequired2`）返回 `0x805516f7`
+  `trophy00.trp`（gp4 里也写死），系统启动时的 promote 校验返回 `0x805516f7`
   `SCE_NP_TROPHY_ERROR_SERVICE_LABEL_NOT_MATCH`，直接拦住启动。
-- 修复（PkgBuilder）：
-  - 新增 `SingleServiceLabel(npbind)`：单块 npbind 读块 +0x10 的 ASCII 数字作服务标签；
-  - 单组打包 TRP 时写 `sce_sys/trophy/trophyNN.trp`（NN=标签，`00`/`01`…），并删除模板占位
-    `trophy00.trp`；gp4 里原来写死的 `trophy00.trp` 条目同步改名；
-  - 不打包 TRP 的分支（多组 / 多 commid / 无 TRP）逻辑不变。
-  - 解锁器读取的 `games.csv` 本来就按同一字节生成 label，无需改动。
+- 修复（PkgBuilder）：新增 `SingleServiceLabel(npbind)`（单块 npbind 读块 +0x10 的 ASCII 数字
+  作服务标签）；单组打包 TRP 时写 `sce_sys/trophy/trophyNN.trp`（NN=00/01/…）并删掉模板占位
+  `trophy00.trp`，gp4 里写死的 `trophy00.trp` 条目同步改名；不打包 TRP 的分支不变。
+  解锁器读取的 `games.csv` 本来就按同一字节生成 label，无需改动。
 
-### 新功能：发送到 PS4 安装（移植自 Loopayeh/pkg-sender）
-- 主界面新增勾选框「打包后发送到 PS4 安装」与按钮「发送到 PS4」（发送最近生成的 PKG）。
-- 新增 `src/Ps4Sender.cs`：电脑端 TCP HTTP 文件服务（默认 9898，被占则顺延），
-  `/pkg`（完整文件 + Range）、`/pkg/pkg.pN`（BGFT 分片切片）、`/json/pkg.json`（GoldHEN 清单：
-  originalFileSize / packageDigest（PKG 0xFE0 起 32B）/ pieces），空载后保持服务直到下次发送或退出。
-- 主机模式自动识别：RPI（`GET :12800/api` 含 "Unsupported method"）→ `POST :12800/api/install`
-  `{"type":"direct","packages":["http://电脑:9898/pkg"]}`；否则 GoldHEN（`:9090/status` ready，或 9090/9021/9020 可连）→
-  向 binloader 注入内嵌 `native/ps4_dpi_payload.bin`（把电脑 IP + 回连端口打进 0xB4 标记处，发送可重试），
-  等主机 15s 回连后写安装信息（清单 URL / 标题 / CONTENT_ID / PS4+CATEGORY / 大小 / 图标）。
-- 电脑 IP 自动选与 PS4 同 /24 的网卡；`.csproj` 增加 `native/ps4_dpi_payload.bin` 内嵌资源。
+### 新功能：打包源头检测「奖杯无法注册」风险并提醒
+- 导入 PKG、本地分块/压缩包提取、网盘直取、FTP 补齐与打包前统一做自检（`TrophyCheck.cs`）：
+  - 源包无有效 trophyNN.trp，或 TRP 含 DLC 奖杯组（GRxxx.PNG）→ 走无 TRP 模式，需主机已有定义；
+  - 合集/多奖杯集（npbind 多个 NPCOMMID）→ 不打包 TRP，需主机上每个作品都启动过；
+  - npbind 被清空 / 异常（解析不出 NPCOMMID、service label 非数字、块数异常或 label 重复）→
+    解锁器会注册出 `CUSAxxxxx_00` 这类非法奖杯集、无法注册奖杯；
+  - 源包含多个 trophyNN.trp 但只打包编号最小的一个。
+- 主列表「状态」列直接显示「可打包 ⚠ …」或「npbind被清空，需原版」并用橙色标记，鼠标悬停看完整原因；
+  导入完成后弹出汇总，高级模式提取日志与打包日志也输出 `⚠ 奖杯注册提醒`。
+- npbind 被清空的包只做风险提醒：签名（NpCommunicationSignature）是 Sony 私钥签名、再用该游戏
+  nptitle 密钥加密，自己改编号/重算 SHA-1 只能过「能解密」、过不了主机验签
+  （实测 `0x80551685 INVALID_NPCOMMSIGN` → `0x80551686 NPCOMMSIGN_VERIFICATION_FAILURE`），
+  所以工具不生成、不改写 npbind，提示换该游戏原版（未清空 npbind 的）安装包重新导入即可。
+- FTP 源额外用 SIZE 检查主机 `/user/trophy/conf/<NPWR>/TROPHY.TRP` 是否齐全（不下载文件本体），
+  对合集直接指出主机上还没启动过、缺少定义的作品。
 
-### 变更：去掉「快速模式（Trophy Unlocker Pro 方式）」
-- 去掉主界面 `chkFast`、`AppSettings.FastMode`、`PkgBuilder` 的 fastMode（eboot_fast.bin /
-  tu_list.txt / tu_slot.txt）、`AdvancedForm` 的 fastMode 参数、workflow 里拷 eboot_auto.bin 的步骤，
-  删除 `native/eboot_auto.bin`。现在只保留自研 UI eboot（与老工具 eboot 的对照标记 use-legacy-eboot 仍可用）。
+### 修复：多 DLC 组 + 主机缺定义 → 上传 TRP 到主机生成奖杯定义（修复 0x80551626 / NP-32062-3）
+- 多组游戏仍不打包 trophy00.trp（NP-32062-3 教训）：改为把 TRP 直接上传到主机
+  `/user/trophy/conf/<NPWR>/`（TROPHY.TRP + 自动生成的 TRPPARAM.INI）生成定义，
+  解锁器随后即可注册，无需先启动游戏。
+- 主列表打包前（含本地/网盘/FTP 来源）检查主机 conf；单奖杯集且缺定义时弹窗确认自动上传并复查；
+  高级模式直接出包也静默执行同一逻辑（日志写明）。`force-trophy-trp` / `no-trophy-trp` 标记保留。
+
+### 变更：解锁器（0 号白金杯不排进解锁计划；完成后重读奖杯状态）
+- 0 号奖杯等级为 1（白金）时，一键解锁计划里不再包含它——顺序表里写了 `0` 也跳过，
+  无顺序表时也不追加到末尾；其它奖杯全解锁后由系统自动补发白金。
+- 手动按 X 解 0 号白金只提示「0 号是白金杯：其它奖杯全解锁后自动获得，不用手动解」，
+  不发起解锁调用（省掉每次必报的 `0x8055160d`）；返回 0x8055160d 的提示文案同步。
+- 自动解锁全部跑完（或 L1+○ 停止）后立即重读一次奖杯状态（`api_refresh` 逐杯重读 IsUnlocked），
+  完成面板显示「白金杯：已解锁（绿）/ 未解锁（黄，可能还有其它奖杯未解）」，日志写
+  `refresh after auto: platinum unlocked=0/1`。
+- PkgStudio 顺序表模板注释同步：0 号是白金时不用写，写了也会被忽略。
 
 ### 变更：「修改解锁时间」左侧列表：进度 → 最后奖杯解锁时间，支持点表头排序
 - 左栏列改为 游戏 / **最后解锁时间** / 编号；时间取 `tbl_trophy_title.time_last_unlocked`
   （转本地时间显示 `yyyy-MM-dd HH:mm`，没有则 `—`），搜索也匹配这一列；左栏默认宽 380→440。
 - 点列标题排序：游戏名 / 最后解锁时间 / 编号，再点同一列切换升序/降序。
 
-### 回退：移除「模板生成 / 伪造 npbind」——签名过不了主机验签（0x80551686）
-- 实测结论：用该游戏 nptitle 密钥重新加密签名块后，注册错误从 `0x80551685` 变成 `0x80551686`；
-  etaHEN 错误表确认 `0x80551686 = SCE_NP_TROPHY_ERROR_NPCOMMSIGN_VERIFICATION_FAILURE`
-  （`0x80551684 INVALID_NPCOMMID` / `0x80551685 INVALID_NPCOMMSIGN`）。
-- 用主机上 56 份真实 npbind 全量对比：532 字节单组文件里只有 4 处随游戏变——`0x88-0x8C` 的 CommID 数字、
-  `0xA4` 起 176 字节签名块（AES-256-CBC）、`0x158` 16 字节 IV、`0x200` 20 字节 SHA-1；其余恒定。
-  解密后明文 160 字节 = 12 字节固定头（`b9dde13b 01000000 00000000`）+ 148 字节签名，
-  同一个 NPWR 被不同 App 共用时明文逐字节相同（绑定 CommID，不是可推导的哈希）。
-  结论：签名只能由 Sony 私钥产生，**改编号伪造此路不通**。
-- 因此回退 v9~v12 的「自己写 npbind」一整套：
-  - 删除内置模板 `assets/npbind_template.dat` 及 csproj 内嵌资源；
-  - 删除 `NpbindFix.BuildFromTemplate` / `NormalizeNpwr` / `LoadTemplate` / 签名重加密与 160B 明文常量；
-  - 删除 `--gen-npbind` 命令线与主界面「手输 NPWR 编号生成」弹窗 / `PromptText`；
-  - 保留并只有：主机 `/system_data/priv/appmeta/<TID>/npbind.dat` 直取（真实原版）、
-    右键选真实原版 npbind（用该游戏 nptitle 核对签名块能解密后替换）、清空时的风险提醒。
-  - 检测到 npbind 被清空且主机取不到时，明确提示「这个包做不出能注册的解锁器，请换原版包 /
-    从装过原版游戏的机器取 npbind」，不再生成任何数据。
-  - 提示文案同步（TrophyCheck 状态列、右键与导入/打包引导、FtpSource 注释、README）。
-- 进一步：**整个「修复 npbind」入口也去掉**（用户意见：找到正常包直接用新包出就行）——
-  删除主列表右键「修复 npbind…」菜单项、`OnFixNpbind` / `OfferNpbindFix` / `DescribeNpbind`、
-  候选文件扫描、导入/打包时的修复引导弹窗、`NpbindFix.cs` 整个类与 `GameItem.NpbindRepaired/RepairSource`、
-  `--probe-local` 的 npbind 修复参数与输出字段；FTP 补齐不再判断修复标记。
-  现在对清空 npbind 的包只做风险提醒（状态列 `npbind被清空，需原版` + 导入汇总），不改写任何数据。
-
-### 变更：0 号白金杯不排进解锁计划（自动 / 手动都不解）
-- 解锁器（unlocker-app）：0 号奖杯等级为 1（白金）时，一键解锁计划里不再包含它——
-  顺序表里写了 `0` 也跳过，无顺序表时也不追加拉末尾；其它奖杯全解锁后由系统自动补发白金。
-- 手动按 X 解 0 号白金时只提示「0 号是白金杯：其它奖杯全解锁后自动获得，不用手动解」，
-  不发起解锁调用（省掉每次必报的 `0x8055160d`）；解锁返回 0x8055160d 的提示文案同步。
-- PkgStudio 顺序表模板注释同步：0 号是白金时不用写。
-
-### 修复：npbind 签名块（NpCommunicationSignature）——0x80551685 / NP-32062-3 根治
-- 审判之逝实测：npbind 修复后装上，解锁器启动即「奖杯服务未就绪 0x80551685」（此前 v10 的
-  NP-32062-3 同源）。psdevwiki + 真实样本解密确认：npbind 的 `0012` 段是 **NpCommunicationSignature**，
-  **AES-256-CBC 加密，密钥 = 该游戏 nptitle.dat 的 0x20-0x40（NP Title Secret），IV = `0013` 段**，
-  明文为 160 字节签名值 + PKCS#7 填充；主机在注册时用包内 nptitle 解密校验，密钥对不上即报
-  `0x80551685 INVALID_NPCOMMSIGN`。
-- 之前「手输编号生成」的 npbind 沿用模板里的签名块（别的游戏密钥加密的），必然报 0x80551685。
-- 现在「手输编号生成」会用**该游戏源包的 nptitle 密钥重新加密签名块**（两份真实样本交叉验证
-  解密算法；明文 160 字节沿用真实样本值），生成「签名可解」的 npbind。右键选文件修复时也会
-  预检签名块与该游戏 nptitle 是否匹配，不匹配弹窗拦截，避免白装一次。
-- `--gen-npbind <NPWR编号> <nptitle.dat> [label] <输出.dat>` 同步需要 nptitle 参数。
-- 另：主机会缺奖杯定义的问题维持「打包前上传 TRP 生成 conf」方案（审判之逝 NPWR20023_00、
-  Village NPWR19904_00 的定义已在主机上）。
-
-### 修复：多 DLC 组 + 主机缺定义 → 上传 TRP 到主机生成奖杯定义（修复 0x80551626 / NP-32062-3）
-- 审判之逝实测链路：npbind 修复后打包，主机 conf 里没有 `NPWR20023_00` 定义 → 解锁器注册
-  失败 0x80551626；改为把 TRP 打进包里，安装/启动时系统用**生成的 npbind** 做奖杯定义提升
-  会失败 → `NP-32062-3 无法启动应用程序`（生成 npbind 的 0012/0013 不透明段来自模板，
-  过不了主机的提升校验；带原版 npbind 的单组游戏不受影响）。
-- 正解：**把 TRP 直接上传到主机 `/user/trophy/conf/<NPWR>/`（TROPHY.TRP + TRPPARAM.INI）
-  生成定义**——这正是游戏本体安装时做的事，解锁器随后即可注册，无需先启动游戏。
-- 工具行为：
-  - 主列表打包前（含本地/网盘/FTP 来源）检查主机 conf；单奖杯集且缺定义时弹窗确认，
-    自动上传包内 TRP（约几 MB）生成定义并复查；
-  - 高级模式直接出包也会静默执行同一逻辑（日志里写明）；
-  - 多组游戏依旧不打包 trophy00.trp（NP-32062-3 教训），合集（多 NPCOMMID）不变；
-  - `force-trophy-trp` / `no-trophy-trp` 手动标记保留。
-- 手工恢复（工具外做法）：把该游戏 TRP + TRPPARAM.INI 放进主机 `/user/trophy/conf/<NPWR>/`
-  即可；审判之逝（NPWR20023_00）与 Village（NPWR19904_00）的定义已通过 FTP 恢复到主机。
-
-### 新功能：npbind 被清空时主动引导修复（主机直取 / 手输 NPWR 编号生成）
-- 导入或打包时只要检测到 npbind 被清空，就不再只是提醒，而是主动引导修复：
-  - **能直接取到就弹窗确认后直接应用**：填了 PS4 IP 时自动从主机
-    `/system_data/priv/appmeta/<TID>/npbind.dat`（含外置盘 external）取正确的 npbind，
-    校验通过后弹窗显示解析出的 `NPWRxxxxx_yy（label N）`，确认后直接替换（全程内存内完成，不生成中间文件）；
-  - **取不到就手输编号生成**：主机上也没装这个游戏时，弹窗引导手动输入奖杯集编号
-    （`NPWRxxxxx_00` 中间的 5 位数字，可在 PS4 奖杯列表 / psnine 等奖杯站查到，也接受完整编号），
-    用内置模板（合法 532B npbind 样本）换上 NPWR、组号 label 0，并**重算 SHA-1** 后直接应用。
-    仅适用于单奖杯集游戏；合集（多奖杯集）仍需原版多记录 npbind（右键 →「修复 npbind…」）。
-- 右键「修复 npbind…」也接入了同一引导：被清空时先走「主机直取 / 手输编号生成」，
-  取消后才落到原有的「选文件」流程。
-- FTP 源补齐遇到被清空的 npbind 不再抛异常打断打包，改为留给上面的修复引导接手。
-- 非 FTP 来源（本地 pkg / 压缩包 / 网盘直链）在打包前也会查一次主机 `/user/trophy/conf/`，
-  「多 DLC 组」等提醒能落到准确的「主机缺定义：NPWRxxxxx_00」提示上。
-- 命令行新增 `--gen-npbind <NPWR编号> [label] <输出.dat>`，可用内置模板直接生成修复文件
-  （诊断 / 批量场景用）。
-- 实测：`--gen-npbind 20023 0 out.dat` 生成 532 字节、SHA-1 校验通过，与此前用脚本
-  逐字节构造的 `npbind_CUSA28183_NPWR20023.dat`（NPWR20023_00，label 0）完全一致。
-
-### 新功能：npbind 被清空 / 异常时的修复入口（右键「修复 npbind…」）
-- 有些改版 / 整合包会把 `sce_sys/npbind.dat` 清空（典型如 `CUSA28183` 审判之逝：532 字节里 528 个 0，
-  只剩尾部 4 字节校验，头与 NPWR 块全为 0），解锁器读不到 NPCOMMID 与 service label，只能盲猜，
-  最终注册出 `CUSAxxxxx_00` 这类非法奖杯集、无法注册奖杯。自检现在区分 `npbind被清空，需修复`
-  （全 0 或只剩零星非零字节）与 `npbind异常，可能注册失败`（非空但解析不出 NPWRxxxxx_yy），并在说明里写清原因和修复入口。
-- 主列表右键新增「修复 npbind（换用正确的 npbind.dat）…」：
-  - 自动在源文件目录、exe 目录、输出目录寻找可用的 `*npbind*.dat`，只有一个时报出它解析到的
-    `NPWRxxxxx_yy（label N）` 并确认即可替换；没有或多个则弹出文件选择框；
-  - 也可以直接选一个**含正确 npbind 的 .pkg**，程序从该包里读出 npbind；
-  - 替换前严格校验：必须能解析出 NPWRxxxxx_yy、service label 是数字、结构无异常；
-  - 替换后立即重跑注册风险自检并刷新列表状态 / 悬停说明，日志写明来源。
-- 修复只改内存里的 npbind；打包时 `PkgBuilder` 直接使用替换后的 npbind 写 `sce_sys/npbind.dat`
-  与 `/app0/games.csv`（多奖杯集判断、CountNpCommIds 也同步重算）。FTP 源补齐时不会再把已修复的 npbind 覆盖回远端值。
-- 诊断入口 `--probe-local <首卷> <结果文件> [密码] [npbind修复文件]` 可验证修复流程，
-  输出新增 `npbind_nonzero=` / `npbind_cleared=` / `npbind_repaired=` / `npbind_fixed=`。
-- 实测（`X:\PS4\审判之逝` 12 卷 RAR，内包 43.21 GB）：
-  修复前 `npbind_nonzero=4 / npbind_cleared=True / reg_risk=2 / npbind被清空，需修复`；
-  用 `npbind_CUSA28183_NPWR20023.dat`（NPWR20023_00，label 0）修复后
-  `npbind_nonzero=242 / npbind_repaired=True`，其余风险提示保留 `多DLC组，需先启动游戏`（TRP 里 2 个 GRxxx.PNG）。
-  GUI 右键实测：导入 → 右键「修复 npbind…」→ 确认自动找到的候选 → 替换成功；
-  随后「生成 PKG」日志出现 `奖杯集清单: 1 个（games.csv）`（替换前为 2 个），确认打包写入的是替换后的 npbind。
-
-### 新功能：打包源头检测「奖杯无法注册」风险并提醒
-- 在导入 PKG、本地分块/压缩包提取、网盘直取、FTP 补齐与打包前统一做自检（新增 `TrophyCheck.cs`），
-  把「打出来的包可能注册不上奖杯」的常见原因提前标出来：
-  - 源包没有有效 trophyNN.trp，或 TRP 含 DLC 奖杯组（GRxxx.PNG）→ 构建走无 TRP 模式，需主机已有奖杯定义；
-  - 合集/多奖杯集（npbind 多个 NPCOMMID）→ 构建不打包 TRP，需主机上每个作品都启动过；
-  - npbind 解析不出 NPCOMMID、service label 非数字、块数异常或 label 重复 → 解锁器可能选错 service label；
-  - 源包有多个 trophyNN.trp 但只打包编号最小的一个。
-- 主列表「状态」列直接显示「可打包 ⚠ …」并用橙色标记，鼠标悬停显示完整原因；
-  导入完成后弹出汇总提醒；高级模式提取日志与打包日志也会输出 `⚠ 奖杯注册提醒`。
-- FTP 源额外用 SIZE 检查主机 `/user/trophy/conf/<NPWR>/TROPHY.TRP` 是否齐全（不下载文件本体），
-  对合集能直接指出主机上还没启动过、缺少定义的作品；这类包在补齐前会明确提示。
-- 提醒不影响打包本身（仍会生成），但会写清「先在 PS4 启动一次对应游戏（合集需各作都启动过）」等处理办法。
-- 打包器同时收紧：源包里的 trophyNN.trp 若 magic 不是 DCA24D00，不再当作有效 TRP 打包，
-  而是按无 TRP 处理（与自检提示一致）。
+### 变更：去掉「快速模式（Trophy Unlocker Pro 方式）」
+- 去掉主界面 `chkFast`、`AppSettings.FastMode`、`PkgBuilder` 的 fastMode（eboot_fast.bin /
+  tu_list.txt / tu_slot.txt）、`AdvancedForm` 的 fastMode 参数、workflow 里拷 eboot_auto.bin 的步骤，
+  删除 `native/eboot_auto.bin`。现在只保留自研 UI eboot。
 
 ### 修复：本地压缩分块读取单个 .pkg 时同一分卷内随机读未重新定位
-- `ConcatStream.OpenFor` 在偏移仍落在当前已打开分卷时直接 return，没把文件指针移到新偏移。
+- `ConcatStream.OpenFor` 在偏移仍落在当前已打开分卷时直接 return，没把文件指针移到新偏移，
   单文件 `.pkg`（或同一分卷内多次读取）会读到上一个偏移之后的数据，导致加密条目解密错乱、
   解出的 npbind/trophy 被误判为异常。现在每次随机读都会正确 seek 到目标偏移。
 
 ### 修复：表格里直接粘贴整段 cURL 时 Cookie 丢失
-- 之前只有点「粘贴」按钮才会拆 URL / Cookie / 密码；直接 Ctrl+V 到表格单元格、
-  或在单元格编辑状态粘入整段 cURL 时，整条 `curl -L -C - "..." -b "..."` 会原样留在
-  「直链 / cURL 命令」列、Cookie 列为空，夸克直链因此照旧 412。
-- 现在表格内直接 Ctrl+V 走与「粘贴」按钮相同的解析；即使已经整段留在单元格里，
-  点「开始提取」时也会自动重新拆出 URL / Cookie / 密码（手工填写的 Cookie / 密码优先保留），
-  一格粘了多行 cURL 也会自动展开成多行。
-- 状态栏会显示「已粘贴 N 条新链接（其中 M 条已识别 Cookie）」，便于确认。
-- 实测：单元格粘贴单行 `-b` cURL 正确识别 Cookie 并带 Cookie 发出请求；
-  单元格里残留的整段 `-H "Cookie: ..."` cURL 点开始提取后同样正确拆解；
-  真实夸克首卷直链 + 完整 Cookie 回归通过（105.9 MB / 13.1 s 读出《Cyberpunk 2077》）。
+- 表格内直接 Ctrl+V 走与「粘贴」按钮相同的解析；整段 cURL 留在单元格里时点「开始提取」也会
+  自动重新拆出 URL / Cookie / 密码（手工填写的 Cookie / 密码优先保留），一格里多行 cURL 自动展开。
+- 状态栏显示「已粘贴 N 条新链接（其中 M 条已识别 Cookie）」；实测夸克首卷直链 + Cookie 回归通过。
 
 ## [v1.0.12] - 2026-12-31
 
