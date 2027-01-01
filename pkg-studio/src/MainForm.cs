@@ -593,7 +593,7 @@ namespace PkgStudio
                     DialogResult r = MessageBox.Show(
                         (it.Title ?? "") + " 当前的 npbind：" + now + "\r\n\r\n"
                         + "在附近找到一份可用的 npbind.dat：\r\n" + cands[0] + "\r\n" + cdesc + "\r\n\r\n"
-                        + "用它替换这个游戏的 npbind 吗？（打包时会使用替换后的 npbind）",
+                        + "用它替换这个游戏的 npbind 吗？\r\n（请确认这份 npbind 属于该游戏；打包时会使用替换后的 npbind）",
                         "修复 npbind", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                     if (r == DialogResult.Yes) chosen = cands[0];
                 }
