@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace PkgStudio
 {
@@ -155,6 +156,164 @@ namespace PkgStudio
             {
                 return false;
             }
+        }
+
+        // ---------------- 内置模板生成 ----------------
+        //
+        // npbind 结构（532 字节单记录，均为实测核对）：
+        //   0x00  128 字节文件头：魔数 D2 94 A0 18；0x0C 总长；0x14 记录长 0x180；0x1C 记录数（大端）
+        //   0x80  记录区，每条 384 字节 TLV：
+        //         +0x00 00 10 00 0C "NPWRxxxxx_yy"；+0x10 00 11 00 0C 组号 ASCII；
+        //         +0x20 00 12 00 B0 176B 不透明数据；+0x154 00 13 00 10 16B 不透明数据
+        //   末尾  20 字节 SHA-1(前面全部内容) —— 必须重算，否则装上启动报 NP-34940-0
+        // 0012/0013 两段不透明数据无法凭空生成，沿用内嵌模板的字节；
+        // 模板取自合法游戏的 npbind.dat（assets/npbind_template.dat）。
+
+        private const int NpbindHeaderSize = 0x80;
+        private const int NpbindHashSize = 0x14;
+
+        /// <summary>读取内嵌的 npbind 模板。缺失/损坏时返回 null。</summary>
+        public static byte[] LoadTemplate()
+        {
+            try
+            {
+                using (Stream s = System.Reflection.Assembly.GetExecutingAssembly()
+                    .GetManifestResourceStream("npbind_template.dat"))
+                {
+                    if (s == null) return null;
+                    using (MemoryStream ms = new MemoryStream())
+                    {
+                        s.CopyTo(ms);
+                        return ms.ToArray();
+                    }
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 把用户输入归一成 NPWRxxxxx_yy：接受 "20023" / "NPWR20023" / "NPWR20023_00"。
+        /// 成功返回完整 12 字节编号，失败 error 说明原因。
+        /// </summary>
+        public static bool NormalizeNpwr(string input, out string npwr, out string error)
+        {
+            npwr = null;
+            error = null;
+            string s = (input ?? "").Trim().ToUpperInvariant();
+            if (s.Length == 0)
+            {
+                error = "编号不能为空";
+                return false;
+            }
+            Match m = Regex.Match(s, @"NPWR(\d{5})_(\d{2})");
+            if (m.Success)
+            {
+                npwr = "NPWR" + m.Groups[1].Value + "_" + m.Groups[2].Value;
+                return true;
+            }
+            m = Regex.Match(s, @"^(\d{5})$");
+            if (m.Success)
+            {
+                npwr = "NPWR" + m.Groups[1].Value + "_00";
+                return true;
+            }
+            error = "编号格式不对：请输入 NPWRxxxxx_00 中间的 5 位数字（如 20023），或完整 NPWRxxxxx_00";
+            return false;
+        }
+
+        /// <summary>
+        /// 用内嵌模板生成一份单记录 npbind.dat：换上目标 NPWR 与组号，并重算 SHA-1。
+        /// 只适用于单奖杯集游戏（合集需要原版多记录 npbind，不能这么生成）。
+        /// </summary>
+        public static bool BuildFromTemplate(string npwrInput, int label, out byte[] data,
+            out string desc, out string error)
+        {
+            data = null;
+            desc = null;
+            error = null;
+
+            string npwr;
+            if (!NormalizeNpwr(npwrInput, out npwr, out error))
+                return false;
+            if (label < 0 || label > 9)
+            {
+                error = "组号 label 应为 0~9（单奖杯集游戏固定 0）";
+                return false;
+            }
+
+            byte[] tpl = LoadTemplate();
+            if (tpl == null || tpl.Length < NpbindHeaderSize + NpbindHashSize)
+            {
+                error = "内置 npbind 模板缺失或损坏（这是程序本身的问题，请反馈）";
+                return false;
+            }
+
+            int recSize = ReadInt32BigEndian(tpl, 0x14);
+            int count = ReadInt32BigEndian(tpl, 0x1C);
+            if (recSize <= 0 || count <= 0
+                || NpbindHeaderSize + count * recSize + NpbindHashSize != tpl.Length)
+            {
+                error = "内置 npbind 模板结构异常（" + tpl.Length + " 字节），拒绝生成";
+                return false;
+            }
+
+            byte[] header = new byte[NpbindHeaderSize];
+            Array.Copy(tpl, header, NpbindHeaderSize);
+            byte[] rec = new byte[recSize];
+            Array.Copy(tpl, NpbindHeaderSize, rec, 0, recSize);
+
+            // 记录 +0x04 起 12 字节 ASCII：NPWRxxxxx_yy；+0x14 起 12 字节：组号 + 0 填充
+            if (rec[0] != 0x00 || rec[1] != 0x10 || rec[4] != (byte)'N' || rec[5] != (byte)'P'
+                || rec[6] != (byte)'W' || rec[7] != (byte)'R')
+            {
+                error = "内置 npbind 模板缺少 NPWR 记录块，拒绝生成";
+                return false;
+            }
+            byte[] idBytes = Encoding.ASCII.GetBytes(npwr);
+            Array.Copy(idBytes, 0, rec, 4, idBytes.Length);
+            byte[] labelBytes = Encoding.ASCII.GetBytes(label.ToString());
+            Array.Copy(labelBytes, 0, rec, 0x14, labelBytes.Length);
+
+            WriteInt32BigEndian(header, 0x0C, NpbindHeaderSize + recSize + NpbindHashSize);
+            WriteInt32BigEndian(header, 0x1C, 1);
+
+            byte[] body = new byte[NpbindHeaderSize + recSize];
+            Array.Copy(header, body, NpbindHeaderSize);
+            Array.Copy(rec, 0, body, NpbindHeaderSize, recSize);
+
+            data = new byte[body.Length + NpbindHashSize];
+            Array.Copy(body, data, body.Length);
+            using (System.Security.Cryptography.SHA1 sha = System.Security.Cryptography.SHA1.Create())
+            {
+                byte[] hash = sha.ComputeHash(body);
+                Array.Copy(hash, 0, data, body.Length, hash.Length);
+            }
+
+            string vdesc, verr;
+            if (!Validate(data, out vdesc, out verr))
+            {
+                error = "生成的 npbind 未通过自检：" + verr;
+                data = null;
+                return false;
+            }
+            desc = npwr + "（label " + label + "）";
+            return true;
+        }
+
+        private static int ReadInt32BigEndian(byte[] d, int off)
+        {
+            return (d[off] << 24) | (d[off + 1] << 16) | (d[off + 2] << 8) | d[off + 3];
+        }
+
+        private static void WriteInt32BigEndian(byte[] d, int off, int v)
+        {
+            d[off] = (byte)(v >> 24);
+            d[off + 1] = (byte)(v >> 16);
+            d[off + 2] = (byte)(v >> 8);
+            d[off + 3] = (byte)v;
         }
     }
 }

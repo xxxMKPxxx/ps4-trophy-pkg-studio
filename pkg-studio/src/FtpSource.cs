@@ -184,7 +184,15 @@ namespace PkgStudio
 
             List<string> ids = FindNpwrIds(it.Npbind, it.Nptitle);
             if (ids.Count == 0)
-                throw new Exception("npbind.dat / nptitle.dat 里找不到 NPWRxxxxx");
+            {
+                // npbind 被清空（改版 / 整合包常见）：不再抛异常打断打包，
+                // 打包循环里的「修复 npbind」引导（主机取 / 手输 NPWR 生成）会接手
+                if (!TrophyCheck.IsClearedNpbind(it.Npbind))
+                    throw new Exception("npbind.dat / nptitle.dat 里找不到 NPWRxxxxx");
+                Log.Write("npbind 被清空，跳过奖杯文件补齐，等待修复");
+                TrophyCheck.Analyze(it);
+                return;
+            }
 
             string root = it.RootUrl;
             if (string.IsNullOrEmpty(root))
@@ -241,7 +249,7 @@ namespace PkgStudio
         /// 检查主机 /user/trophy/conf/<NPWR>/TROPHY.TRP 是否齐全。
         /// 只对 ftp 上已有的 commid 做 SIZE 探测，不下载文件本体。
         /// </summary>
-        private static void CheckHostTrophyDefs(GameItem it, string root, string foundId)
+        public static void CheckHostTrophyDefs(GameItem it, string root, string foundId)
         {
             it.HostMissingTrophyDefs = new List<string>();
             it.HostTrophyDefsChecked = false;
@@ -468,6 +476,33 @@ namespace PkgStudio
                 }
             }
             return names;
+        }
+
+        /// <summary>
+        /// 直接从主机 appmeta 取某 Title ID 的 npbind.dat（内置盘 + 外置盘两个位置）。
+        /// 用于「包内 npbind 被清空、但主机上还装着这个游戏」时的自动修复。
+        /// 取不到或出错都返回 null，不抛异常。
+        /// </summary>
+        public static byte[] FetchHostNpbind(string host, int port, string tid)
+        {
+            if (string.IsNullOrEmpty(host) || string.IsNullOrEmpty(tid)) return null;
+            string baseRoot = "ftp://" + host + ":" + port + "/";
+            string[] paths = new string[]
+            {
+                "system_data/priv/appmeta/" + tid + "/npbind.dat",
+                "system_data/priv/appmeta/external/" + tid + "/npbind.dat",
+            };
+            foreach (string p in paths)
+            {
+                byte[] d = null;
+                try { d = Download(baseRoot + p, 1); } catch { }
+                if (d != null && d.Length > 0)
+                {
+                    Log.Write("从主机 appmeta 取到 npbind: " + p + " (" + d.Length + "B)");
+                    return d;
+                }
+            }
+            return null;
         }
 
         private static byte[] Download(string url)

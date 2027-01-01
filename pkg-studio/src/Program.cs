@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -32,6 +33,13 @@ namespace PkgStudio
             {
                 ProbeRemote(args[2], args[3], args.Length >= 5 ? args[4] : "",
                     args.Length >= 6 ? args[5] : "");
+                return;
+            }
+            // 生成 npbind：PkgStudio.exe --gen-npbind <NPWR编号> [label] <输出.dat>
+            // NPWR编号接受 "20023" / "NPWR20023" / "NPWR20023_00"，用内置模板生成并重算 SHA-1
+            if (args.Length >= 4 && args[1] == "--gen-npbind")
+            {
+                GenNpbind(args[2], args.Length >= 5 ? args[3] : "0", args[args.Length - 1]);
                 return;
             }
 
@@ -172,11 +180,40 @@ namespace PkgStudio
             sb.AppendLine("npbind_nonzero=" + TrophyCheck.CountNonZero(it.Npbind));
             sb.AppendLine("npbind_cleared=" + TrophyCheck.IsClearedNpbind(it.Npbind));
             sb.AppendLine("npbind_repaired=" + it.NpbindRepaired);
+            if (it.Npbind != null)
+            {
+                int dec, mal; bool weird;
+                List<TrophyCheck.SetInfo> sets = TrophyCheck.ParseNpBind(it.Npbind, out dec, out mal, out weird);
+                if (sets.Count > 0)
+                {
+                    sb.AppendLine("npbind_commid=" + sets[0].CommId);
+                    sb.AppendLine("npbind_label=" + sets[0].Label);
+                    if (sets.Count > 1) sb.AppendLine("npbind_sets=" + sets.Count);
+                }
+            }
             sb.AppendLine("reg_risk=" + it.RegRisk);
             sb.AppendLine("reg_short=" + it.RegShort);
             if (it.RegWarnings != null)
                 foreach (string w in it.RegWarnings)
                     sb.AppendLine("reg_warning=" + w);
+        }
+
+        /// <summary>--gen-npbind：用内置模板生成目标 NPWR 的 npbind.dat 并重算 SHA-1。</summary>
+        private static void GenNpbind(string npwrInput, string labelText, string outFile)
+        {
+            int label;
+            if (!int.TryParse(labelText, out label)) label = 0;
+            byte[] data; string desc, err;
+            if (!NpbindFix.BuildFromTemplate(npwrInput, label, out data, out desc, out err))
+            {
+                Console.WriteLine("ERROR: " + err);
+                Environment.Exit(2);
+                return;
+            }
+            File.WriteAllBytes(outFile, data);
+            Console.WriteLine("ok=" + desc);
+            Console.WriteLine("out=" + Path.GetFullPath(outFile));
+            Console.WriteLine("bytes=" + data.Length);
         }
 
         private static string Hex(byte[] b, int n)

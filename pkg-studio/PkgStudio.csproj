@@ -81,6 +81,10 @@
     <EmbeddedResource Include="native\tu_payload.elf">
       <LogicalName>tu_payload.elf</LogicalName>
     </EmbeddedResource>
+    <!-- npbind 模板（合法 532B 单记录样本）：npbind 被清空时用它换 NPWR 并重算 SHA-1 生成修复数据 -->
+    <EmbeddedResource Include="assets\npbind_template.dat">
+      <LogicalName>npbind_template.dat</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

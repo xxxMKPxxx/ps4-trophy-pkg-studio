@@ -34,11 +34,18 @@
   `/user/trophy/conf/<NPWR>/TROPHY.TRP` 是否齐全；这类情况一般先在 PS4 上启动一次对应游戏
   （合集需各作都启动过）再打包即可
 - **修复 npbind（主列表右键）**：有些改版/整合包会把 `npbind.dat` 清成全 0（状态列显示
-  `npbind全0，需修复`），解锁器会注册出 `CUSAxxxxx_00` 这类非法奖杯集。右键该游戏 →
-  「修复 npbind…」，选一份含 `NPWRxxxxx_yy` 的正确 `npbind.dat`（或直接选含正确 npbind 的
-  `.pkg`），程序校验后替换并重跑自检；打包即用替换后的 npbind 写 `sce_sys/npbind.dat` 与
-  `/app0/games.csv`（多奖杯集判断同步按新值重算）。源目录 / exe 目录 / 输出目录有唯一可用
-  `*npbind*.dat` 时会直接提示确认
+  `npbind全0，需修复`），解锁器会注册出 `CUSAxxxxx_00` 这类非法奖杯集。检测到被清空时
+  导入/打包过程中会主动弹窗引导修复，不用去找文件：
+  - 主机上装着这个游戏时，自动从 `/system_data/priv/appmeta/<TID>/npbind.dat` 直接取正确的
+    npbind，弹窗确认后直接应用（不生成中间文件）；
+  - 主机上也没有时，手动输入奖杯集编号（`NPWRxxxxx_00` 中间的 5 位数字，PS4 奖杯列表 /
+    psnine 等奖杯站可查），内置模板生成（换 NPWR、label 0、重算 SHA-1）后直接应用；
+    仅限单奖杯集游戏，合集请用原版多记录 npbind；
+  - 也可以右键 →「修复 npbind…」手动选一份含 `NPWRxxxxx_yy` 的正确 `npbind.dat`
+    （或含正确 npbind 的 `.pkg`），程序校验后替换并重跑自检。
+  打包即用修复后的 npbind 写 `sce_sys/npbind.dat` 与 `/app0/games.csv`（多奖杯集判断同步按新值
+  重算）。源目录 / exe 目录 / 输出目录有唯一可用 `*npbind*.dat` 时会直接提示确认。
+  命令行也可用 `--gen-npbind <NPWR编号> [label] <输出.dat>` 直接生成。
 - 顺序表文件按 `trophy_order_<TITLE_ID>.csv` 命名放在输出目录即随包打入
 - **高级模式**（顶栏按钮）：移植自 Trophy Unlocker Pro 的「网盘批量提取」，并扩展本地分块按需读取：
   - **网盘批量提取**：每行一条直链或整段 cURL 命令（多行 `\` / `^` 续行自动拼回一行，

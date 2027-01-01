@@ -580,6 +580,19 @@ namespace PkgStudio
             }
 
             string now = DescribeNpbind(it.Npbind);
+
+            // npbind 被清空时先走主动修复：主机 appmeta 直接取 / 手输 NPWR 编号内置模板生成。
+            // 用户取消或输入无效时，再落到下面原有的「选文件」流程。
+            if (it.Npbind != null && TrophyCheck.IsClearedNpbind(it.Npbind) && !it.NpbindRepaired)
+            {
+                int curRow = grid.SelectedRows[0].Index;
+                if (OfferNpbindFix(it))
+                {
+                    UpdateRow(curRow, it);
+                    return;
+                }
+            }
+
             List<string> cands = NpbindFix.FindCandidates(it, ResolveOutDir(txtOut.Text));
             string chosen = null;
 
@@ -827,6 +840,13 @@ namespace PkgStudio
                     }
 
                     UpdateRow(row, quick);
+                    // npbind 被清空的包当场引导修复（主机取 / 手输 NPWR 生成），修好了就重新刷新行
+                    if (quick.RegRisk > 0 && quick.Npbind != null
+                        && TrophyCheck.IsClearedNpbind(quick.Npbind) && !quick.NpbindRepaired)
+                    {
+                        if (OfferNpbindFix(quick))
+                            UpdateRow(row, quick);
+                    }
                     if (quick.RegRisk > 0) risky.Add(quick);
                     ok++;
                 }
@@ -1019,6 +1039,152 @@ namespace PkgStudio
             MessageBox.Show(sb.ToString(), "奖杯注册提醒", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
+        // ---------------- npbind 主动修复 ----------------
+
+        /// <summary>
+        /// npbind 被清空时的主动修复流程：
+        ///   1) 主机 appmeta 能直接取到正确 npbind → 弹窗确认后直接应用（不生成中间文件）；
+        ///   2) 取不到 → 弹窗引导手动输入 NPWRxxxxx_00 的编号，用内置模板生成并直接应用。
+        /// 返回是否成功修复（用户取消/输入无效时为 false）。
+        /// </summary>
+        private bool OfferNpbindFix(GameItem it)
+        {
+            if (it == null || it.Kind != GameKind.Game) return false;
+            if (it.Npbind == null || !TrophyCheck.IsClearedNpbind(it.Npbind)) return false;
+            if (it.NpbindRepaired) return false;
+
+            // 1) 主机 appmeta 直接取（填了 PS4 IP 才尝试）
+            string host = txtHost.Text.Trim();
+            if (host.Length > 0)
+            {
+                byte[] hostNb = null;
+                try { hostNb = FtpSource.FetchHostNpbind(host, FtpPort, it.TitleId); }
+                catch { }
+                string hdesc, herr;
+                if (hostNb != null && NpbindFix.Validate(hostNb, out hdesc, out herr))
+                {
+                    DialogResult r = MessageBox.Show(
+                        (it.Title ?? it.TitleId) + " 的 npbind 被清空，打包后无法注册奖杯。\r\n\r\n"
+                        + "已从主机 /system_data/priv/appmeta/" + it.TitleId + "/ 直接取到正确的 npbind：\r\n"
+                        + hdesc + "\r\n\r\n是否直接修复？\r\n（直接应用，不会生成中间文件；打包时自动使用）",
+                        "修复 npbind", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    if (r == DialogResult.Yes)
+                    {
+                        string aerr;
+                        if (NpbindFix.Apply(it, hostNb, "主机 appmeta 自动获取", out aerr))
+                        {
+                            MessageBox.Show("npbind 已修复：" + hdesc, "修复 npbind",
+                                MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            return true;
+                        }
+                        MessageBox.Show("修复失败：" + aerr, "修复 npbind",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                    return false;
+                }
+            }
+
+            // 2) 手动输入 NPWR 编号，内置模板生成
+            DialogResult ask = MessageBox.Show(
+                (it.Title ?? "") + " [" + it.TitleId + "] 的 npbind 被清空，解锁器读不到奖杯集编号，"
+                + "打包后无法注册奖杯。\r\n\r\n"
+                + "附近没有能直接取用的正确 npbind（主机上也没装这个游戏）。\r\n"
+                + "是否手动输入奖杯集编号（NPWRxxxxx_00 中间的数字，可在 PS4 奖杯列表或 psnine 等奖杯站查到），"
+                + "由内置模板生成正确的 npbind 并直接应用？\r\n\r\n"
+                + "注意：仅适用于单奖杯集游戏；合集（多奖杯集）请右键 →「修复 npbind…」用原版 npbind。",
+                "修复 npbind", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (ask != DialogResult.Yes) return false;
+
+            string input = PromptText("输入 NPWR 编号",
+                "奖杯集编号：NPWR 后面的 5 位数字（如 20023）\r\n也可以直接粘贴完整的 NPWRxxxxx_00", "");
+            if (string.IsNullOrWhiteSpace(input)) return false;
+
+            byte[] gen; string gdesc, gerr;
+            if (!NpbindFix.BuildFromTemplate(input, 0, out gen, out gdesc, out gerr))
+            {
+                MessageBox.Show(gerr, "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            DialogResult conf = MessageBox.Show(
+                "将生成并应用：" + gdesc + "\r\n（内置模板生成，组号 label 0，SHA-1 已重算）\r\n\r\n"
+                + "请确认这个编号确实属于该游戏的奖杯集，确认继续吗？",
+                "修复 npbind", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (conf != DialogResult.Yes) return false;
+
+            string applyErr;
+            if (!NpbindFix.Apply(it, gen, "内置模板生成 " + gdesc, out applyErr))
+            {
+                MessageBox.Show("修复失败：" + applyErr, "修复 npbind",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            MessageBox.Show("npbind 已修复：" + gdesc + "\r\n\r\n打包时会直接使用修复后的 npbind。",
+                "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return true;
+        }
+
+        /// <summary>极简单行输入框，返回输入内容；取消返回 null。</summary>
+        private string PromptText(string title, string info, string initial)
+        {
+            using (Form dlg = new Form())
+            {
+                dlg.Text = title;
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.Width = 420;
+                dlg.Height = 180;
+
+                Label lb = new Label();
+                lb.Text = info;
+                lb.Left = 12; lb.Top = 12;
+                lb.Width = 380; lb.Height = 60;
+                dlg.Controls.Add(lb);
+
+                TextBox tb = new TextBox();
+                tb.Left = 12; tb.Top = 80; tb.Width = 380;
+                tb.Text = initial ?? "";
+                dlg.Controls.Add(tb);
+
+                Button ok = new Button();
+                ok.Text = "确定";
+                ok.DialogResult = DialogResult.OK;
+                ok.Left = 210; ok.Top = 112; ok.Width = 88;
+                dlg.Controls.Add(ok);
+                dlg.AcceptButton = ok;
+
+                Button cancel = new Button();
+                cancel.Text = "取消";
+                cancel.DialogResult = DialogResult.Cancel;
+                cancel.Left = 304; cancel.Top = 112; cancel.Width = 88;
+                dlg.Controls.Add(cancel);
+                dlg.CancelButton = cancel;
+
+                dlg.AutoScaleMode = AutoScaleMode.None;
+                return dlg.ShowDialog(this) == DialogResult.OK ? tb.Text : null;
+            }
+        }
+
+        /// <summary>
+        /// 非 FTP 来源的包（本地 pkg / 压缩包 / 网盘直链）也能查主机奖杯定义是否齐全，
+        /// 有 PS4 IP 就顺手查一次，多 DLC 组等提醒就能落到「主机缺定义」的准确提示上。
+        /// </summary>
+        private void CheckHostTrophyDefsFor(GameItem it)
+        {
+            try
+            {
+                string host = txtHost.Text.Trim();
+                if (host.Length == 0 || it == null || it.Npbind == null) return;
+                if (TrophyCheck.IsClearedNpbind(it.Npbind)) return;
+                if (it.HostTrophyDefsChecked) return;
+                string root = "ftp://" + host + ":" + FtpPort + "/";
+                FtpSource.CheckHostTrophyDefs(it, root, null);
+                TrophyCheck.Analyze(it);
+            }
+            catch { }
+        }
+
         // ---------------- FTP ----------------
 
         private async Task ScanFtpAsync()
@@ -1144,6 +1310,37 @@ namespace PkgStudio
                             break;
                         }
                     }
+
+                    // npbind 被清空且还没修复过：当场引导修复（主机取 / 手输 NPWR 生成）
+                    if (cur.Npbind != null && TrophyCheck.IsClearedNpbind(cur.Npbind)
+                        && !cur.NpbindRepaired)
+                    {
+                        if (OfferNpbindFix(cur))
+                        {
+                            foreach (DataGridViewRow gr in grid.Rows)
+                            {
+                                if (ReferenceEquals(gr.Tag, cur))
+                                {
+                                    UpdateRow(gr.Index, cur);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    else if (cur.Source != "FTP")
+                    {
+                        // 本地/网盘来源也能查主机奖杯定义（多 DLC 组等提醒落到「主机缺定义」）
+                        CheckHostTrophyDefsFor(cur);
+                        foreach (DataGridViewRow gr in grid.Rows)
+                        {
+                            if (ReferenceEquals(gr.Tag, cur))
+                            {
+                                UpdateRow(gr.Index, cur);
+                                break;
+                            }
+                        }
+                    }
+
                     if (cur.RegRisk > 0)
                         Status("打包 " + cur.Title + "（⚠ " + cur.RegShort + "）…");
 
