@@ -158,15 +158,14 @@ namespace PkgStudio
                     notes.Add("npbind.dat 被清空：共 " + it.Npbind.Length + " 字节，只有 " + nz
                         + " 个非零字节（改版 / 整合包常见，头与 NPWR 块全是 0）。里面没有 NPCOMMID 与 service label，"
                         + "解锁器会注册出 CUSAxxxxx_00 这类非法奖杯集并导致无法注册奖杯。"
-                        + "解决：换用该游戏原版的 npbind.dat（原版安装包，或装过原版游戏的主机 appmeta）——"
-                        + "主列表右键该游戏 →「修复 npbind…」选取。自己改编号生成的签名过不了主机验签（0x80551686），不可用。");
+                        + "解决：换用该游戏原版（未清空 npbind 的）安装包重新导入打包；自己改编号生成的签名过不了主机验签（0x80551686）。");
                     shortText = "npbind被清空，需原版";
                 }
                 else
                 {
                     notes.Add("npbind.dat 里解析不出任何 NPCOMMID（共 " + (it.Npbind == null ? 0 : it.Npbind.Length)
                         + " 字节）。解锁器只能盲目尝试 service label，很可能 RegisterContext 失败、无法注册奖杯。"
-                        + "解决：换用该游戏原版的 npbind.dat——主列表右键该游戏 →「修复 npbind…」选取。");
+                        + "解决：换用该游戏原版（npbind 完好）的安装包重新导入打包。");
                     shortText = "npbind异常，可能注册失败";
                 }
             }
@@ -293,14 +292,6 @@ namespace PkgStudio
                     + "。对应作品从未在主机上启动过，打出的解锁包无法注册这些奖杯集；"
                     + "请先在 PS4 上启动这些作品一次再重新打包。");
                 shortText = "主机缺定义：" + it.HostMissingTrophyDefs[0];
-            }
-
-            if (it.NpbindRepaired && sets.Count > 0)
-            {
-                notes.Add("已手工修复 npbind：换用「"
-                    + (string.IsNullOrEmpty(it.NpbindRepairSource) ? "外部文件" : it.NpbindRepairSource)
-                    + "」里的 " + sets[0].CommId + "（label " + sets[0].Label + "）；原 npbind 的问题已解决，"
-                    + "打包时会写入替换后的 npbind。");
             }
 
             it.RegRisk = risk;

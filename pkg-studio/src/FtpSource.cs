@@ -170,9 +170,7 @@ namespace PkgStudio
             }
 
             it.Nptitle = Download(url + "nptitle.dat");
-            // 已经通过右键「修复 npbind」换过正确的 npbind 时不要再被远端的（可能是全 0 的）覆盖
-            if (!it.NpbindRepaired)
-                it.Npbind = Download(url + "npbind.dat");
+            it.Npbind = Download(url + "npbind.dat");
 
             Log.Write("补齐 " + it.TitleId + ": nptitle=" + (it.Nptitle == null ? "无" : it.Nptitle.Length + "B")
                 + " npbind=" + (it.Npbind == null ? "无" : it.Npbind.Length + "B"));
@@ -185,11 +183,11 @@ namespace PkgStudio
             List<string> ids = FindNpwrIds(it.Npbind, it.Nptitle);
             if (ids.Count == 0)
             {
-                // npbind 被清空（改版 / 整合包常见）：不再抛异常打断打包，
-                // 打包循环里的「修复 npbind」引导（主机 appmeta 取原版 / 右键选文件）会接手
+                // npbind 被清空（改版 / 整合包常见）：不抛异常打断流程，
+                // 交给 TrophyCheck 标成「npbind被清空，需原版」（这个包做不出能注册的解锁器，要换原版包）
                 if (!TrophyCheck.IsClearedNpbind(it.Npbind))
                     throw new Exception("npbind.dat / nptitle.dat 里找不到 NPWRxxxxx");
-                Log.Write("npbind 被清空，跳过奖杯文件补齐，等待修复");
+                Log.Write("npbind 被清空，跳过奖杯文件补齐（该包不能用，需换原版包）");
                 TrophyCheck.Analyze(it);
                 return;
             }

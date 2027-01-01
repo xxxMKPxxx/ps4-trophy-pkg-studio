@@ -22,6 +22,11 @@
   - 检测到 npbind 被清空且主机取不到时，明确提示「这个包做不出能注册的解锁器，请换原版包 /
     从装过原版游戏的机器取 npbind」，不再生成任何数据。
   - 提示文案同步（TrophyCheck 状态列、右键与导入/打包引导、FtpSource 注释、README）。
+- 进一步：**整个「修复 npbind」入口也去掉**（用户意见：找到正常包直接用新包出就行）——
+  删除主列表右键「修复 npbind…」菜单项、`OnFixNpbind` / `OfferNpbindFix` / `DescribeNpbind`、
+  候选文件扫描、导入/打包时的修复引导弹窗、`NpbindFix.cs` 整个类与 `GameItem.NpbindRepaired/RepairSource`、
+  `--probe-local` 的 npbind 修复参数与输出字段；FTP 补齐不再判断修复标记。
+  现在对清空 npbind 的包只做风险提醒（状态列 `npbind被清空，需原版` + 导入汇总），不改写任何数据。
 
 ### 变更：0 号白金杯不排进解锁计划（自动 / 手动都不解）
 - 解锁器（unlocker-app）：0 号奖杯等级为 1（白金）时，一键解锁计划里不再包含它——

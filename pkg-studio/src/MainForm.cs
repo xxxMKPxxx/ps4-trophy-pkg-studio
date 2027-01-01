@@ -159,9 +159,6 @@ namespace PkgStudio
             ToolStripMenuItem miOrder = new ToolStripMenuItem("解锁顺序表（编辑，打包时写入 pkg）");
             miOrder.Click += OnEditOrder;
             menu.Items.Add(miOrder);
-            ToolStripMenuItem miFixNpbind = new ToolStripMenuItem("修复 npbind（换用正确的 npbind.dat）…");
-            miFixNpbind.Click += OnFixNpbind;
-            menu.Items.Add(miFixNpbind);
             grid.ContextMenuStrip = menu;
 
             grid.CellMouseDown += OnGridRightClick;
@@ -558,169 +555,6 @@ namespace PkgStudio
                 Status("已打开现有顺序表（打 PKG 时会用这个文件）");
         }
 
-        // ---------------- 修复 npbind ----------------
-
-        /// <summary>
-        /// 坏 npbind（全 0 / 解析不出 NPCOMMID）会注册出 CUSAxxxxx_00 这类非法奖杯集。
-        /// 这里选一份正确的 npbind.dat（或含正确 npbind 的 .pkg）替换进 GameItem，
-        /// 重新自检后正常打包。源目录 / exe 目录 / 输出目录有唯一可用候选时直接确认即可。
-        /// </summary>
-        private void OnFixNpbind(object sender, EventArgs e)
-        {
-            if (grid.SelectedRows.Count == 0)
-            {
-                Status("先选中一个游戏");
-                return;
-            }
-            GameItem it = grid.SelectedRows[0].Tag as GameItem;
-            if (it == null || it.Kind != GameKind.Game)
-            {
-                Status("只有游戏本体需要修复 npbind");
-                return;
-            }
-
-            string now = DescribeNpbind(it.Npbind);
-
-            // npbind 被清空时先看主机 appmeta 有没有原版可直接取；取不到再落到下面「选文件」流程。
-            if (it.Npbind != null && TrophyCheck.IsClearedNpbind(it.Npbind) && !it.NpbindRepaired)
-            {
-                int curRow = grid.SelectedRows[0].Index;
-                if (OfferNpbindFix(it))
-                {
-                    UpdateRow(curRow, it);
-                    return;
-                }
-            }
-
-            List<string> cands = NpbindFix.FindCandidates(it, ResolveOutDir(txtOut.Text));
-            string chosen = null;
-
-            if (cands.Count == 1)
-            {
-                string cdesc, cerr;
-                byte[] cdata = null;
-                try { cdata = File.ReadAllBytes(cands[0]); } catch { }
-                if (cdata != null && NpbindFix.Validate(cdata, out cdesc, out cerr))
-                {
-                    DialogResult r = MessageBox.Show(
-                        (it.Title ?? "") + " 当前的 npbind：" + now + "\r\n\r\n"
-                        + "在附近找到一份可用的 npbind.dat：\r\n" + cands[0] + "\r\n" + cdesc + "\r\n\r\n"
-                        + "用它替换这个游戏的 npbind 吗？\r\n（请确认这份 npbind 属于该游戏；打包时会使用替换后的 npbind）",
-                        "修复 npbind", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-                    if (r == DialogResult.Yes) chosen = cands[0];
-                }
-            }
-
-            if (chosen == null)
-            {
-                using (OpenFileDialog dlg = new OpenFileDialog())
-                {
-                    dlg.Title = "选择正确的 npbind.dat（也可以选一个含正确 npbind 的 .pkg）";
-                    dlg.Filter = "npbind 数据 (*.dat;*.bin)|*.dat;*.bin|PS4 PKG (*.pkg)|*.pkg|所有文件 (*.*)|*.*";
-                    if (cands.Count > 0)
-                        dlg.InitialDirectory = Path.GetDirectoryName(cands[0]);
-                    else
-                    {
-                        try
-                        {
-                            if (!string.IsNullOrEmpty(it.Origin) && File.Exists(it.Origin))
-                                dlg.InitialDirectory = Path.GetDirectoryName(it.Origin);
-                        }
-                        catch { }
-                    }
-                    if (dlg.ShowDialog(this) != DialogResult.OK)
-                        return;
-                    chosen = dlg.FileName;
-                }
-            }
-
-            byte[] nb;
-            string sourceName = chosen;
-            if (chosen.EndsWith(".pkg", StringComparison.OrdinalIgnoreCase))
-            {
-                GameItem other = new GameItem { Origin = chosen, Source = "PKG" };
-                bool ok = false;
-                try { ok = PkgFast.Fill(other); }
-                catch (Exception ex) { Log.Write("修复 npbind 读包失败: " + ex.Message); }
-                if (!ok || other.Npbind == null)
-                {
-                    MessageBox.Show("从这个 PKG 里读不到 npbind.dat。", "修复 npbind",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-                nb = other.Npbind;
-                sourceName = Path.GetFileName(chosen) + " [" + other.TitleId + "]";
-            }
-            else
-            {
-                try { nb = File.ReadAllBytes(chosen); }
-                catch (Exception ex)
-                {
-                    MessageBox.Show("读取文件失败：" + ex.Message, "修复 npbind",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-            }
-
-            string desc, error;
-            if (!NpbindFix.Validate(nb, out desc, out error))
-            {
-                MessageBox.Show(error, "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            // 签名块与该游戏 nptitle 不匹配时主机会报 0x80551685（INVALID_NPCOMMSIGN），提前拦下
-            if (it.Nptitle != null && !NpbindFix.SignatureMatches(nb, it.Nptitle))
-            {
-                DialogResult w = MessageBox.Show(
-                    "警告：这份 npbind 的签名块用该游戏的 nptitle 密钥解不开，装上后解锁器会报\n"
-                    + "0x80551685（INVALID_NPCOMMSIGN / 奖杯服务未就绪）。\r\n\r\n"
-                    + "真正的可用来源只有：该游戏原版（未清空 npbind 的）安装包、\r\n"
-                    + "或装过原版游戏的机器 /system_data/priv/appmeta/<TITLE_ID>/npbind.dat。\r\n"
-                    + "（自己改编号生成的 npbind 过不了主机验签，会在注册时报 0x80551686。）\r\n\r\n"
-                    + "仍要强行使用这份 npbind 吗？",
-                    "签名不匹配", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (w != DialogResult.Yes) return;
-            }
-            if (!NpbindFix.Apply(it, nb, sourceName, out error))
-            {
-                MessageBox.Show(error ?? "修复失败", "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            foreach (DataGridViewRow row in grid.Rows)
-            {
-                if (ReferenceEquals(row.Tag, it)) { UpdateRow(row.Index, it); break; }
-            }
-
-            Status("已修复 npbind：" + it.TitleId + " → " + desc
-                + (it.RegRisk > 0 ? "（仍有提醒：" + it.RegShort + "）" : "（注册风险已解除）"));
-
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("已把 " + (it.Title ?? it.TitleId) + " 的 npbind 换成：" + desc);
-            sb.AppendLine("来源：" + sourceName);
-            sb.AppendLine();
-            if (it.RegRisk > 0 && !string.IsNullOrEmpty(it.RegDetail))
-            {
-                sb.AppendLine("该游戏还有其它注册提醒（悬停状态列可看）：");
-                sb.AppendLine(it.RegDetail);
-            }
-            else
-            {
-                sb.AppendLine("注册风险已解除，可以正常打包。");
-            }
-            MessageBox.Show(sb.ToString(), "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
-
-        private static string DescribeNpbind(byte[] d)
-        {
-            if (d == null) return "没有读到";
-            string desc, err;
-            if (NpbindFix.Validate(d, out desc, out err)) return desc;
-            if (TrophyCheck.IsClearedNpbind(d))
-                return "被清空（" + d.Length + " 字节，只有 " + TrophyCheck.CountNonZero(d) + " 个非零字节，需修复）";
-            return "解析不出 NPCOMMID（" + d.Length + " 字节，需修复）";
-        }
-
         private static void OpenInNotepad(string file)
         {
             try
@@ -852,13 +686,6 @@ namespace PkgStudio
                     }
 
                     UpdateRow(row, quick);
-                    // npbind 被清空的包当场看主机能否取到原版 npbind，取不到会提示只能换原版包
-                    if (quick.RegRisk > 0 && quick.Npbind != null
-                        && TrophyCheck.IsClearedNpbind(quick.Npbind) && !quick.NpbindRepaired)
-                    {
-                        if (OfferNpbindFix(quick))
-                            UpdateRow(row, quick);
-                    }
                     if (quick.RegRisk > 0) risky.Add(quick);
                     ok++;
                 }
@@ -1044,70 +871,11 @@ namespace PkgStudio
             }
             sb.AppendLine();
             if (hasBadNpbind)
-                sb.AppendLine("npbind 被清空的：必须用该游戏原版的 npbind.dat（原版安装包 / 装过原版游戏的主机 appmeta），"
-                    + "主列表右键该游戏 →「修复 npbind…」选取；自己改编号生成过不了主机验签。");
+                sb.AppendLine("npbind 被清空的：这个包做不出能注册奖杯的解锁器（签名过不了主机验签），"
+                    + "请换该游戏原版（未清空 npbind 的）安装包重新导入打包。");
             sb.AppendLine("多数情况：先在 PS4 上启动一次对应游戏（合集需各作都启动过），让系统生成奖杯定义，再打包/安装即可。");
             sb.AppendLine("完整说明见主列表「状态」列悬停提示，以及 pkgstudio.log。");
             MessageBox.Show(sb.ToString(), "奖杯注册提醒", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        }
-
-        // ---------------- npbind 主动修复 ----------------
-
-        /// <summary>
-        /// npbind 被清空时的处理：
-        ///   1) 主机 appmeta 能直接取到原版 npbind → 弹窗确认后直接应用（不生成中间文件）；
-        ///   2) 取不到 → 提示只能换原版包 / 用真实原版 npbind（不提供生成，伪造签名过不了主机验签）。
-        /// 返回是否成功修复。
-        /// </summary>
-        private bool OfferNpbindFix(GameItem it)
-        {
-            if (it == null || it.Kind != GameKind.Game) return false;
-            if (it.Npbind == null || !TrophyCheck.IsClearedNpbind(it.Npbind)) return false;
-            if (it.NpbindRepaired) return false;
-
-            // 1) 主机 appmeta 直接取（填了 PS4 IP 才尝试）
-            string host = txtHost.Text.Trim();
-            if (host.Length > 0)
-            {
-                byte[] hostNb = null;
-                try { hostNb = FtpSource.FetchHostNpbind(host, FtpPort, it.TitleId); }
-                catch { }
-                string hdesc, herr;
-                if (hostNb != null && NpbindFix.Validate(hostNb, out hdesc, out herr))
-                {
-                    DialogResult r = MessageBox.Show(
-                        (it.Title ?? it.TitleId) + " 的 npbind 被清空，打包后无法注册奖杯。\r\n\r\n"
-                        + "已从主机 /system_data/priv/appmeta/" + it.TitleId + "/ 直接取到正确的 npbind：\r\n"
-                        + hdesc + "\r\n\r\n是否直接修复？\r\n（直接应用，不会生成中间文件；打包时自动使用）",
-                        "修复 npbind", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-                    if (r == DialogResult.Yes)
-                    {
-                        string aerr;
-                        if (NpbindFix.Apply(it, hostNb, "主机 appmeta 自动获取", out aerr))
-                        {
-                            MessageBox.Show("npbind 已修复：" + hdesc, "修复 npbind",
-                                MessageBoxButtons.OK, MessageBoxIcon.Information);
-                            return true;
-                        }
-                        MessageBox.Show("修复失败：" + aerr, "修复 npbind",
-                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    }
-                    return false;
-                }
-            }
-
-            // 2) 取不到 → 说明必须用原版 npbind（自己改编号/伪造签名过不了主机验签）
-            MessageBox.Show(
-                (it.Title ?? it.TitleId) + " 的 npbind 被清空，这个包做不出能注册奖杯的解锁器。\r\n\r\n"
-                + "npbind 里的签名是 Sony 私钥签的，自己改编号生成的签名会被主机拒绝"
-                + "（0x80551686 NPCOMMSIGN_VERIFICATION_FAILURE），所以不能用模板生成。\r\n\r\n"
-                + "可用办法只有：\r\n"
-                + "· 换用该游戏的原版安装包（未清空 npbind 的）；\r\n"
-                + "· 或在装过原版游戏的机器上取 /system_data/priv/appmeta/" + it.TitleId
-                + "/npbind.dat（装好后连主机 IP 重试，本工具会自动读取）；\r\n"
-                + "· 或右键 →「修复 npbind…」手动选一份真实的原版 npbind.dat。",
-                "npbind 被清空（需原版包）", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return false;
         }
 
         /// <summary>
@@ -1290,23 +1058,7 @@ namespace PkgStudio
                         }
                     }
 
-                    // npbind 被清空且还没修复过：当场看主机能否取到原版 npbind
-                    if (cur.Npbind != null && TrophyCheck.IsClearedNpbind(cur.Npbind)
-                        && !cur.NpbindRepaired)
-                    {
-                        if (OfferNpbindFix(cur))
-                        {
-                            foreach (DataGridViewRow gr in grid.Rows)
-                            {
-                                if (ReferenceEquals(gr.Tag, cur))
-                                {
-                                    UpdateRow(gr.Index, cur);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    else if (cur.Source != "FTP")
+                    if (cur.Source != "FTP")
                     {
                         // 本地/网盘来源也能查主机奖杯定义（缺定义时引导上传 TRP 生成）
                         CheckHostTrophyDefsFor(cur);
@@ -1321,7 +1073,7 @@ namespace PkgStudio
                     }
                     else if (cur.Npbind != null && !cur.HostTrophyDefsChecked)
                     {
-                        // FTP 源但 npbind 刚修复过：EnsureFiles 提前返回没做 conf 检查，这里补上
+                        // FTP 源但 EnsureFiles 提前返回（文件已齐）没做 conf 检查，这里补上
                         CheckHostTrophyDefsFor(cur);
                         foreach (DataGridViewRow gr in grid.Rows)
                         {

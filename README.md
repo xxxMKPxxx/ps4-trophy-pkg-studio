@@ -34,20 +34,12 @@
   `/user/trophy/conf/<NPWR>/TROPHY.TRP` 是否齐全；这类情况一般先在 PS4 上启动一次对应游戏
   （合集需各作都启动过）再打包即可。单奖杯集且主机确认缺定义时，打包前会把包内 TRP 上传到
   主机 `/user/trophy/conf/<NPWR>/` 生成奖杯定义（弹窗确认），之后即可注册，无需先启动游戏
-- **修复 npbind（主列表右键）**：有些改版/整合包会把 `npbind.dat` 清成全 0（状态列显示
-  `npbind被清空，需原版`），解锁器会注册出 `CUSAxxxxx_00` 这类非法奖杯集。
-  `npbind` 里的签名（NpCommunicationSignature）是 Sony 私钥签名、再用该游戏 nptitle 的
-  标题密钥加密的：自己改编号重算 SHA-1、甚至用 nptitle 密钥重新加密，也只能过「能解密」，
-  过不了主机验签（实测 `0x80551686 NPCOMMSIGN_VERIFICATION_FAILURE`）。
-  **所以本工具只接受真实原版 npbind，不提供任何生成**：
-  - 主机上装着原版游戏时，自动从 `/system_data/priv/appmeta/<TID>/npbind.dat` 取，
-    弹窗确认后直接应用（不生成中间文件）；
-  - 主机上没有时只弹提示：换用该游戏原版安装包（未清空 npbind 的），或从装过原版游戏的
-    机器取 `appmeta/<TID>/npbind.dat`；
-  - 右键 →「修复 npbind…」可选一份真实原版 `npbind.dat`（或含原版 npbind 的 `.pkg`），
-    程序校验结构并用该游戏 nptitle 核对签名块能解密后替换、重跑自检。
-  打包即用修复后的 npbind 写 `sce_sys/npbind.dat` 与 `/app0/games.csv`（多奖杯集判断同步按新值
-  重算）。源目录 / exe 目录 / 输出目录有唯一可用 `*npbind*.dat` 时会直接提示确认。
+- **npbind 被清空 = 这个包不能用**：有些改版/整合包会把 `npbind.dat` 清成全 0（状态列显示
+  `npbind被清空，需原版`）。`npbind` 里的签名（NpCommunicationSignature）是 Sony 私钥签名、
+  再用该游戏 nptitle 的标题密钥加密的：自己改编号重算 SHA-1、甚至用 nptitle 密钥重新加密，
+  也只能过「能解密」，过不了主机验签（实测 `0x80551686 NPCOMMSIGN_VERIFICATION_FAILURE`），
+  会注册出 `CUSAxxxxx_00` 这类非法奖杯集。所以工具**不做修复、不改写 npbind**，只在状态列
+  和导入汇总里提示：换该游戏原版（未清空 npbind 的）安装包重新导入即可。
 - 顺序表文件按 `trophy_order_<TITLE_ID>.csv` 命名放在输出目录即随包打入
 - **高级模式**（顶栏按钮）：移植自 Trophy Unlocker Pro 的「网盘批量提取」，并扩展本地分块按需读取：
   - **网盘批量提取**：每行一条直链或整段 cURL 命令（多行 `\` / `^` 续行自动拼回一行，
@@ -61,7 +53,7 @@
     `.part1.rar` / `.r00` / `.pkg.001` / `.part1` 等同系列分卷；分块 PKG 走虚拟拼接流随机读，
     压缩包用内置 `native/7za.exe`、`native/UnRAR.exe` 列目录后流式输出，只消费「头部 + 条目表 + 命中条目」
     并立刻终止解压，不整体解压、不落地完整 PKG，读齐即调用 `PkgBuilder` 出包
-  - 诊断入口：`--probe-local <分块包首卷> <结果文件> [密码] [npbind修复文件]`、`--probe-remote <直链> <结果文件> [Cookie] [密码]`
+  - 诊断入口：`--probe-local <分块包首卷> <结果文件> [密码]`、`--probe-remote <直链> <结果文件> [Cookie] [密码]`
 
 构建：`.github/workflows/studio.yml` 在 `windows-latest` 上编译，并把上游
 `TrophyUnlocker/Resources` 的 `.gp4` 工程、`orbis-pub-cmd.exe`、`CONTENTS.zip`
