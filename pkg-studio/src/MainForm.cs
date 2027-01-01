@@ -581,8 +581,7 @@ namespace PkgStudio
 
             string now = DescribeNpbind(it.Npbind);
 
-            // npbind 被清空时先走主动修复：主机 appmeta 直接取 / 手输 NPWR 编号内置模板生成。
-            // 用户取消或输入无效时，再落到下面原有的「选文件」流程。
+            // npbind 被清空时先看主机 appmeta 有没有原版可直接取；取不到再落到下面「选文件」流程。
             if (it.Npbind != null && TrophyCheck.IsClearedNpbind(it.Npbind) && !it.NpbindRepaired)
             {
                 int curRow = grid.SelectedRows[0].Index;
@@ -673,10 +672,12 @@ namespace PkgStudio
             if (it.Nptitle != null && !NpbindFix.SignatureMatches(nb, it.Nptitle))
             {
                 DialogResult w = MessageBox.Show(
-                    "警告：这份 npbind 的签名块与该游戏的 nptitle 不匹配，装上后解锁器会报\n"
+                    "警告：这份 npbind 的签名块用该游戏的 nptitle 密钥解不开，装上后解锁器会报\n"
                     + "0x80551685（INVALID_NPCOMMSIGN / 奖杯服务未就绪）。\r\n\r\n"
-                    + "推荐改用：右键 → 修复 npbind → 手输编号生成（会自动用本游戏 nptitle 加密签名），\n"
-                    + "或该游戏原版（未清空 npbind 的）安装包。\r\n\r\n仍要强行使用这份 npbind 吗？",
+                    + "真正的可用来源只有：该游戏原版（未清空 npbind 的）安装包、\r\n"
+                    + "或装过原版游戏的机器 /system_data/priv/appmeta/<TITLE_ID>/npbind.dat。\r\n"
+                    + "（自己改编号生成的 npbind 过不了主机验签，会在注册时报 0x80551686。）\r\n\r\n"
+                    + "仍要强行使用这份 npbind 吗？",
                     "签名不匹配", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (w != DialogResult.Yes) return;
             }
@@ -739,9 +740,9 @@ namespace PkgStudio
             sb.AppendLine("# 一行一个：奖杯ID,延迟秒（延迟 = 解锁这个之后等多少秒做下一个）");
             sb.AppendLine("# 这个文件会被写进 pkg 的 /app0/trophy_order.csv，启动 Unlocker 就按它走。");
             sb.AppendLine("#");
-            sb.AppendLine("# 全部注释掉 = 默认行为：除了白金以外全部解锁，0 号白金自动放最后，间隔 0 秒（不再等 1 秒）。");
+            sb.AppendLine("# 全部注释掉 = 默认行为：除了白金以外全部解锁，间隔 0 秒（不再等 1 秒）。");
             sb.AppendLine("# 想自定义就去掉下面几行前面的 #，并按你的顺序填写；");
-            sb.AppendLine("# 0 号是白金，提前解锁会出错，程序会自动把它挪到最末尾。");
+            sb.AppendLine("# 0 号是白金时不用写到这（写了也会被忽略）：其它奖杯全解锁后系统自动补发白金。");
             sb.AppendLine("#");
             sb.AppendLine("# 1,2");
             sb.AppendLine("# 2,2");
@@ -851,7 +852,7 @@ namespace PkgStudio
                     }
 
                     UpdateRow(row, quick);
-                    // npbind 被清空的包当场引导修复（主机取 / 手输 NPWR 生成），修好了就重新刷新行
+                    // npbind 被清空的包当场看主机能否取到原版 npbind，取不到会提示只能换原版包
                     if (quick.RegRisk > 0 && quick.Npbind != null
                         && TrophyCheck.IsClearedNpbind(quick.Npbind) && !quick.NpbindRepaired)
                     {
@@ -1043,8 +1044,8 @@ namespace PkgStudio
             }
             sb.AppendLine();
             if (hasBadNpbind)
-                sb.AppendLine("npbind 异常（如「npbind全0，需修复」）的：在主列表右键该游戏 →「修复 npbind…」，"
-                    + "选一份正确的 npbind.dat（或含正确 npbind 的 .pkg）替换后再打包。");
+                sb.AppendLine("npbind 被清空的：必须用该游戏原版的 npbind.dat（原版安装包 / 装过原版游戏的主机 appmeta），"
+                    + "主列表右键该游戏 →「修复 npbind…」选取；自己改编号生成过不了主机验签。");
             sb.AppendLine("多数情况：先在 PS4 上启动一次对应游戏（合集需各作都启动过），让系统生成奖杯定义，再打包/安装即可。");
             sb.AppendLine("完整说明见主列表「状态」列悬停提示，以及 pkgstudio.log。");
             MessageBox.Show(sb.ToString(), "奖杯注册提醒", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -1053,10 +1054,10 @@ namespace PkgStudio
         // ---------------- npbind 主动修复 ----------------
 
         /// <summary>
-        /// npbind 被清空时的主动修复流程：
-        ///   1) 主机 appmeta 能直接取到正确 npbind → 弹窗确认后直接应用（不生成中间文件）；
-        ///   2) 取不到 → 弹窗引导手动输入 NPWRxxxxx_00 的编号，用内置模板生成并直接应用。
-        /// 返回是否成功修复（用户取消/输入无效时为 false）。
+        /// npbind 被清空时的处理：
+        ///   1) 主机 appmeta 能直接取到原版 npbind → 弹窗确认后直接应用（不生成中间文件）；
+        ///   2) 取不到 → 提示只能换原版包 / 用真实原版 npbind（不提供生成，伪造签名过不了主机验签）。
+        /// 返回是否成功修复。
         /// </summary>
         private bool OfferNpbindFix(GameItem it)
         {
@@ -1095,86 +1096,18 @@ namespace PkgStudio
                 }
             }
 
-            // 2) 手动输入 NPWR 编号，内置模板生成
-            DialogResult ask = MessageBox.Show(
-                (it.Title ?? "") + " [" + it.TitleId + "] 的 npbind 被清空，解锁器读不到奖杯集编号，"
-                + "打包后无法注册奖杯。\r\n\r\n"
-                + "附近没有能直接取用的正确 npbind（主机上也没装这个游戏）。\r\n"
-                + "是否手动输入奖杯集编号（NPWRxxxxx_00 中间的数字，可在 PS4 奖杯列表或 psnine 等奖杯站查到），"
-                + "由内置模板生成正确的 npbind 并直接应用？\r\n\r\n"
-                + "注意：仅适用于单奖杯集游戏；合集（多奖杯集）请右键 →「修复 npbind…」用原版 npbind。",
-                "修复 npbind", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (ask != DialogResult.Yes) return false;
-
-            string input = PromptText("输入 NPWR 编号",
-                "奖杯集编号：NPWR 后面的 5 位数字（如 20023）\r\n也可以直接粘贴完整的 NPWRxxxxx_00", "");
-            if (string.IsNullOrWhiteSpace(input)) return false;
-
-            byte[] gen; string gdesc, gerr;
-            if (!NpbindFix.BuildFromTemplate(input, 0, it.Nptitle, out gen, out gdesc, out gerr))
-            {
-                MessageBox.Show(gerr, "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
-            DialogResult conf = MessageBox.Show(
-                "将生成并应用：" + gdesc + "\r\n（内置模板生成，组号 label 0，SHA-1 已重算）\r\n\r\n"
-                + "请确认这个编号确实属于该游戏的奖杯集，确认继续吗？",
-                "修复 npbind", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (conf != DialogResult.Yes) return false;
-
-            string applyErr;
-            if (!NpbindFix.Apply(it, gen, "内置模板生成 " + gdesc, out applyErr))
-            {
-                MessageBox.Show("修复失败：" + applyErr, "修复 npbind",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
-            MessageBox.Show("npbind 已修复：" + gdesc + "\r\n\r\n打包时会直接使用修复后的 npbind。",
-                "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return true;
-        }
-
-        /// <summary>极简单行输入框，返回输入内容；取消返回 null。</summary>
-        private string PromptText(string title, string info, string initial)
-        {
-            using (Form dlg = new Form())
-            {
-                dlg.Text = title;
-                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
-                dlg.StartPosition = FormStartPosition.CenterParent;
-                dlg.MaximizeBox = false;
-                dlg.MinimizeBox = false;
-                dlg.Width = 420;
-                dlg.Height = 180;
-
-                Label lb = new Label();
-                lb.Text = info;
-                lb.Left = 12; lb.Top = 12;
-                lb.Width = 380; lb.Height = 60;
-                dlg.Controls.Add(lb);
-
-                TextBox tb = new TextBox();
-                tb.Left = 12; tb.Top = 80; tb.Width = 380;
-                tb.Text = initial ?? "";
-                dlg.Controls.Add(tb);
-
-                Button ok = new Button();
-                ok.Text = "确定";
-                ok.DialogResult = DialogResult.OK;
-                ok.Left = 210; ok.Top = 112; ok.Width = 88;
-                dlg.Controls.Add(ok);
-                dlg.AcceptButton = ok;
-
-                Button cancel = new Button();
-                cancel.Text = "取消";
-                cancel.DialogResult = DialogResult.Cancel;
-                cancel.Left = 304; cancel.Top = 112; cancel.Width = 88;
-                dlg.Controls.Add(cancel);
-                dlg.CancelButton = cancel;
-
-                dlg.AutoScaleMode = AutoScaleMode.None;
-                return dlg.ShowDialog(this) == DialogResult.OK ? tb.Text : null;
-            }
+            // 2) 取不到 → 说明必须用原版 npbind（自己改编号/伪造签名过不了主机验签）
+            MessageBox.Show(
+                (it.Title ?? it.TitleId) + " 的 npbind 被清空，这个包做不出能注册奖杯的解锁器。\r\n\r\n"
+                + "npbind 里的签名是 Sony 私钥签的，自己改编号生成的签名会被主机拒绝"
+                + "（0x80551686 NPCOMMSIGN_VERIFICATION_FAILURE），所以不能用模板生成。\r\n\r\n"
+                + "可用办法只有：\r\n"
+                + "· 换用该游戏的原版安装包（未清空 npbind 的）；\r\n"
+                + "· 或在装过原版游戏的机器上取 /system_data/priv/appmeta/" + it.TitleId
+                + "/npbind.dat（装好后连主机 IP 重试，本工具会自动读取）；\r\n"
+                + "· 或右键 →「修复 npbind…」手动选一份真实的原版 npbind.dat。",
+                "npbind 被清空（需原版包）", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
         }
 
         /// <summary>
@@ -1357,7 +1290,7 @@ namespace PkgStudio
                         }
                     }
 
-                    // npbind 被清空且还没修复过：当场引导修复（主机取 / 手输 NPWR 生成）
+                    // npbind 被清空且还没修复过：当场看主机能否取到原版 npbind
                     if (cur.Npbind != null && TrophyCheck.IsClearedNpbind(cur.Npbind)
                         && !cur.NpbindRepaired)
                     {

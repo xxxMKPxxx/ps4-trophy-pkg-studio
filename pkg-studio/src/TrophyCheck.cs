@@ -158,14 +158,15 @@ namespace PkgStudio
                     notes.Add("npbind.dat 被清空：共 " + it.Npbind.Length + " 字节，只有 " + nz
                         + " 个非零字节（改版 / 整合包常见，头与 NPWR 块全是 0）。里面没有 NPCOMMID 与 service label，"
                         + "解锁器会注册出 CUSAxxxxx_00 这类非法奖杯集并导致无法注册奖杯。"
-                        + "解决：主列表右键该游戏 →「修复 npbind…」，换上一份含 NPWRxxxxx_yy 的正确 npbind.dat 再打包。");
-                    shortText = "npbind被清空，需修复";
+                        + "解决：换用该游戏原版的 npbind.dat（原版安装包，或装过原版游戏的主机 appmeta）——"
+                        + "主列表右键该游戏 →「修复 npbind…」选取。自己改编号生成的签名过不了主机验签（0x80551686），不可用。");
+                    shortText = "npbind被清空，需原版";
                 }
                 else
                 {
                     notes.Add("npbind.dat 里解析不出任何 NPCOMMID（共 " + (it.Npbind == null ? 0 : it.Npbind.Length)
                         + " 字节）。解锁器只能盲目尝试 service label，很可能 RegisterContext 失败、无法注册奖杯。"
-                        + "解决：主列表右键该游戏 →「修复 npbind…」，换上一份含 NPWRxxxxx_yy 的正确 npbind.dat 再打包。");
+                        + "解决：换用该游戏原版的 npbind.dat——主列表右键该游戏 →「修复 npbind…」选取。");
                     shortText = "npbind异常，可能注册失败";
                 }
             }

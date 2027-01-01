@@ -346,43 +346,26 @@ static void build_plan(void)
     s_plan_pos = 0;
     s_wait_until = 0;
 
+    /* 0 号是白金杯（等级=1）：其它奖杯全部解锁后系统会自动补发白金，不用也不能手动解锁，
+       所以两种模式都直接不排它（也不去调 UnlockTrophy，免得白报 0x8055160d）。
+       等级读不到（0）按普通奖杯处理：隐藏奖杯解锁前通常读不到等级，而隐藏奖杯不可能是白金 */
+    int plat0 = (api_get_grade(0) == 1);
+
     if (n > 0) {
         for (int i = 0; i < n && s_plan_len < 512; i++) {
             int id = 0, delay = 0;
             if (api_order_get(i, &id, &delay) != 0)
                 continue;
+            if (plat0 && id == 0)
+                continue;                  /* 顺序表里写了 0 也跳过 */
             s_plan_id[s_plan_len] = id;
             s_plan_delay[s_plan_len] = delay;
             s_plan_len++;
         }
-
-        /* 只有确认 0 号是白金（等级=1）才挪到最后。等级读不到（0）按普通奖杯处理：
-           隐藏奖杯解锁前通常读不到等级，而隐藏奖杯不可能是白金 */
-        int plat0 = (api_get_grade(0) == 1);
-        if (plat0) {
-            for (int i = 0; i < s_plan_len; i++) {
-                if (s_plan_id[i] == 0) {
-                    int d = s_plan_delay[i];
-                    for (int k = i; k < s_plan_len - 1; k++) {
-                        s_plan_id[k] = s_plan_id[k + 1];
-                        s_plan_delay[k] = s_plan_delay[k + 1];
-                    }
-                    s_plan_id[s_plan_len - 1] = 0;
-                    s_plan_delay[s_plan_len - 1] = d;
-                    break;
-                }
-            }
-        }
     } else {
-        int plat0 = (api_get_grade(0) == 1);   /* 未知等级不按白金处理 */
         for (int id = plat0 ? 1 : 0; id < total && j < 500; id++) {
             s_plan_id[j] = id;
             s_plan_delay[j] = 0;           /* 无顺序表：一键解锁不等待 */
-            j++;
-        }
-        if (plat0) {
-            s_plan_id[j] = 0;              /* 白金最后 */
-            s_plan_delay[j] = 0;
             j++;
         }
         s_plan_len = j;
@@ -541,7 +524,8 @@ void ui_run(void)
                     /* 只有确认 0 号是白金（等级=1）才拦；等级未知（多为隐藏奖杯，
                        隐藏奖杯不可能是白金）按普通奖杯处理，可以直接按 X 解 */
                     if (s_cur == 0 && !unlocked && api_get_grade(0) == 1) {
-                        toast("0 号是白金，请用 L1+○ 一键解锁（自动放最后）");
+                        toast("0 号是白金杯：其它奖杯全解锁后自动获得，不用手动解");
+                        log_line("manual skip platinum id=0");
                     } else if (unlocked) {
                         toast("这个已经解锁了：%s", name);
                     } else {
@@ -550,7 +534,7 @@ void ui_run(void)
                             toast("已解锁 ID %03d：%s", s_cur, name);
                             log_line("manual unlock ok id=%d", s_cur);
                         } else if ((uint32_t)rc == 0x8055160d) {
-                            toast("这是白金奖杯，必须先解锁其它奖杯（0x8055160d）");
+                            toast("白金杯要等其它奖杯全解锁后自动获得（0x8055160d）");
                             log_line("manual unlock platinum rejected id=%d", s_cur);
                         } else {
                             toast("解锁失败 ID %03d：%s（0x%08x）", s_cur, name, (uint32_t)rc);

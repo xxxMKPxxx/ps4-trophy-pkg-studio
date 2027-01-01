@@ -186,7 +186,7 @@ namespace PkgStudio
             if (ids.Count == 0)
             {
                 // npbind 被清空（改版 / 整合包常见）：不再抛异常打断打包，
-                // 打包循环里的「修复 npbind」引导（主机取 / 手输 NPWR 生成）会接手
+                // 打包循环里的「修复 npbind」引导（主机 appmeta 取原版 / 右键选文件）会接手
                 if (!TrophyCheck.IsClearedNpbind(it.Npbind))
                     throw new Exception("npbind.dat / nptitle.dat 里找不到 NPWRxxxxx");
                 Log.Write("npbind 被清空，跳过奖杯文件补齐，等待修复");

@@ -4,6 +4,32 @@
 
 ## [未发布]
 
+### 回退：移除「模板生成 / 伪造 npbind」——签名过不了主机验签（0x80551686）
+- 实测结论：用该游戏 nptitle 密钥重新加密签名块后，注册错误从 `0x80551685` 变成 `0x80551686`；
+  etaHEN 错误表确认 `0x80551686 = SCE_NP_TROPHY_ERROR_NPCOMMSIGN_VERIFICATION_FAILURE`
+  （`0x80551684 INVALID_NPCOMMID` / `0x80551685 INVALID_NPCOMMSIGN`）。
+- 用主机上 56 份真实 npbind 全量对比：532 字节单组文件里只有 4 处随游戏变——`0x88-0x8C` 的 CommID 数字、
+  `0xA4` 起 176 字节签名块（AES-256-CBC）、`0x158` 16 字节 IV、`0x200` 20 字节 SHA-1；其余恒定。
+  解密后明文 160 字节 = 12 字节固定头（`b9dde13b 01000000 00000000`）+ 148 字节签名，
+  同一个 NPWR 被不同 App 共用时明文逐字节相同（绑定 CommID，不是可推导的哈希）。
+  结论：签名只能由 Sony 私钥产生，**改编号伪造此路不通**。
+- 因此回退 v9~v12 的「自己写 npbind」一整套：
+  - 删除内置模板 `assets/npbind_template.dat` 及 csproj 内嵌资源；
+  - 删除 `NpbindFix.BuildFromTemplate` / `NormalizeNpwr` / `LoadTemplate` / 签名重加密与 160B 明文常量；
+  - 删除 `--gen-npbind` 命令线与主界面「手输 NPWR 编号生成」弹窗 / `PromptText`；
+  - 保留并只有：主机 `/system_data/priv/appmeta/<TID>/npbind.dat` 直取（真实原版）、
+    右键选真实原版 npbind（用该游戏 nptitle 核对签名块能解密后替换）、清空时的风险提醒。
+  - 检测到 npbind 被清空且主机取不到时，明确提示「这个包做不出能注册的解锁器，请换原版包 /
+    从装过原版游戏的机器取 npbind」，不再生成任何数据。
+  - 提示文案同步（TrophyCheck 状态列、右键与导入/打包引导、FtpSource 注释、README）。
+
+### 变更：0 号白金杯不排进解锁计划（自动 / 手动都不解）
+- 解锁器（unlocker-app）：0 号奖杯等级为 1（白金）时，一键解锁计划里不再包含它——
+  顺序表里写了 `0` 也跳过，无顺序表时也不追加拉末尾；其它奖杯全解锁后由系统自动补发白金。
+- 手动按 X 解 0 号白金时只提示「0 号是白金杯：其它奖杯全解锁后自动获得，不用手动解」，
+  不发起解锁调用（省掉每次必报的 `0x8055160d`）；解锁返回 0x8055160d 的提示文案同步。
+- PkgStudio 顺序表模板注释同步：0 号是白金时不用写。
+
 ### 修复：npbind 签名块（NpCommunicationSignature）——0x80551685 / NP-32062-3 根治
 - 审判之逝实测：npbind 修复后装上，解锁器启动即「奖杯服务未就绪 0x80551685」（此前 v10 的
   NP-32062-3 同源）。psdevwiki + 真实样本解密确认：npbind 的 `0012` 段是 **NpCommunicationSignature**，
