@@ -272,7 +272,15 @@ namespace PkgStudio
             {
                 if (offset < starts[i] + sizes[i]) { idx = i; break; }
             }
-            if (idx == curIndex && cur != null) return;
+            if (idx == curIndex && cur != null)
+            {
+                // 同一个分卷内再次随机读：必须真正 seek 到新偏移。
+                // 以前这里直接 return，cur.Position 还停在上次读完的位置，
+                // 单文件 .pkg / 同一分卷内多次读取会读到错误字节（解密后花屏）。
+                long wantPos = offset - starts[idx];
+                if (cur.Position != wantPos) cur.Position = wantPos;
+                return;
+            }
             if (cur != null) { cur.Dispose(); cur = null; }
             curIndex = idx;
             if (idx >= 0)

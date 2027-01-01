@@ -79,6 +79,11 @@ namespace PkgStudio
                 sb.AppendLine("nptitle_head=" + Hex(it.Nptitle, 8));
                 sb.AppendLine("npbind_head=" + Hex(it.Npbind, 8));
                 sb.AppendLine("trophy_head=" + Hex(it.Trophy, 8));
+                sb.AppendLine("reg_risk=" + it.RegRisk);
+                sb.AppendLine("reg_short=" + it.RegShort);
+                if (it.RegWarnings != null)
+                    foreach (string w in it.RegWarnings)
+                        sb.AppendLine("reg_warning=" + w);
             }
             catch (Exception ex)
             {
