@@ -35,11 +35,11 @@ namespace PkgStudio
                     args.Length >= 6 ? args[5] : "");
                 return;
             }
-            // 生成 npbind：PkgStudio.exe --gen-npbind <NPWR编号> [label] <输出.dat>
-            // NPWR编号接受 "20023" / "NPWR20023" / "NPWR20023_00"，用内置模板生成并重算 SHA-1
-            if (args.Length >= 4 && args[1] == "--gen-npbind")
+            // 生成 npbind：PkgStudio.exe --gen-npbind <NPWR编号> <nptitle.dat> [label] <输出.dat>
+            // NPWR编号接受 "20023" / "NPWR20023" / "NPWR20023_00"，签名块用 nptitle 密钥加密
+            if (args.Length >= 5 && args[1] == "--gen-npbind")
             {
-                GenNpbind(args[2], args.Length >= 5 ? args[3] : "0", args[args.Length - 1]);
+                GenNpbind(args[2], args[3], args.Length >= 6 ? args[4] : "0", args[args.Length - 1]);
                 return;
             }
 
@@ -198,13 +198,17 @@ namespace PkgStudio
                     sb.AppendLine("reg_warning=" + w);
         }
 
-        /// <summary>--gen-npbind：用内置模板生成目标 NPWR 的 npbind.dat 并重算 SHA-1。</summary>
-        private static void GenNpbind(string npwrInput, string labelText, string outFile)
+        /// <summary>
+        /// --gen-npbind：用内置模板生成目标 NPWR 的 npbind.dat 并重算 SHA-1。
+        /// 需要 nptitle.dat（源包解密出的 160B 原件）提供签名加密密钥。
+        /// </summary>
+        private static void GenNpbind(string npwrInput, string nptitlePath, string labelText, string outFile)
         {
             int label;
             if (!int.TryParse(labelText, out label)) label = 0;
+            byte[] npt = File.ReadAllBytes(nptitlePath);
             byte[] data; string desc, err;
-            if (!NpbindFix.BuildFromTemplate(npwrInput, label, out data, out desc, out err))
+            if (!NpbindFix.BuildFromTemplate(npwrInput, label, npt, out data, out desc, out err))
             {
                 Console.WriteLine("ERROR: " + err);
                 Environment.Exit(2);

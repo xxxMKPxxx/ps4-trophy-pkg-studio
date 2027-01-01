@@ -669,6 +669,17 @@ namespace PkgStudio
                 MessageBox.Show(error, "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+            // 签名块与该游戏 nptitle 不匹配时主机会报 0x80551685（INVALID_NPCOMMSIGN），提前拦下
+            if (it.Nptitle != null && !NpbindFix.SignatureMatches(nb, it.Nptitle))
+            {
+                DialogResult w = MessageBox.Show(
+                    "警告：这份 npbind 的签名块与该游戏的 nptitle 不匹配，装上后解锁器会报\n"
+                    + "0x80551685（INVALID_NPCOMMSIGN / 奖杯服务未就绪）。\r\n\r\n"
+                    + "推荐改用：右键 → 修复 npbind → 手输编号生成（会自动用本游戏 nptitle 加密签名），\n"
+                    + "或该游戏原版（未清空 npbind 的）安装包。\r\n\r\n仍要强行使用这份 npbind 吗？",
+                    "签名不匹配", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (w != DialogResult.Yes) return;
+            }
             if (!NpbindFix.Apply(it, nb, sourceName, out error))
             {
                 MessageBox.Show(error ?? "修复失败", "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -1100,7 +1111,7 @@ namespace PkgStudio
             if (string.IsNullOrWhiteSpace(input)) return false;
 
             byte[] gen; string gdesc, gerr;
-            if (!NpbindFix.BuildFromTemplate(input, 0, out gen, out gdesc, out gerr))
+            if (!NpbindFix.BuildFromTemplate(input, 0, it.Nptitle, out gen, out gdesc, out gerr))
             {
                 MessageBox.Show(gerr, "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;

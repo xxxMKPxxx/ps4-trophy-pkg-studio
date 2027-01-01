@@ -164,13 +164,30 @@ namespace PkgStudio
         //   0x00  128 字节文件头：魔数 D2 94 A0 18；0x0C 总长；0x14 记录长 0x180；0x1C 记录数（大端）
         //   0x80  记录区，每条 384 字节 TLV：
         //         +0x00 00 10 00 0C "NPWRxxxxx_yy"；+0x10 00 11 00 0C 组号 ASCII；
-        //         +0x20 00 12 00 B0 176B 不透明数据；+0x154 00 13 00 10 16B 不透明数据
+        //         +0x20 00 12 00 B0 176B NpCommunicationSignature（AES 加密块）；+0x154 00 13 00 10 16B IV
         //   末尾  20 字节 SHA-1(前面全部内容) —— 必须重算，否则装上启动报 NP-34940-0
-        // 0012/0013 两段不透明数据无法凭空生成，沿用内嵌模板的字节；
-        // 模板取自合法游戏的 npbind.dat（assets/npbind_template.dat）。
+        //
+        // 0012 的 NpCommunicationSignature：AES-256-CBC，密钥 = 该游戏 nptitle.dat 的
+        // 0x20-0x40（NP Title Secret），IV = 0013 段，明文为 160 字节签名值 + PKCS#7 填充
+        // （psdevwiki Npbind.dat 词条 + 两份真实样本实测解密验证）。
+        // 服务端在 RegisterContext 时用包内 nptitle 解密校验该块，对不上就报
+        // 0x80551685（INVALID_NPCOMMSIGN / NP-32062-3，"奖杯服务未就绪"）。
+        // 所以生成 npbind 必须用【目标游戏自己的 nptitle 密钥】重新加密签名块，
+        // 签名明文 160 字节沿用真实样本值（离线校验通过即可，实测待主机验证）。
 
         private const int NpbindHeaderSize = 0x80;
         private const int NpbindHashSize = 0x14;
+        private const int SigOffsetInFile = 0xA4;   // 0012 值（176B）
+        private const int IvOffsetInFile = 0x158;   // 0013 值（16B）
+        private const int SigPlainSize = 160;
+
+        // 真实样本（NPWR06204_00）解密出的 160 字节签名明文
+        private const string SigPlainHex =
+            "B9DDE13B0100000000000000D073444AEA4A643DFFFAFF086303A0F63BCC85F3" +
+            "08E1C46E112F8A13DE643AE22A3731944E1098819311447571FDF99D199E3EB6" +
+            "DAFD9EC0C7C1BB2B6D91727408C64E06C428AA489CDABB84B9AAB2DA75A7200E" +
+            "6CBF1D6661A8CA5D17BB23140FA72AABC07D54EA634AD572CF68F0F23775A44A" +
+            "26ED228FBFE27C2AB4FB094EDAC56A65C8DF3A501CE4850B2F18DC6FACB67903";
 
         /// <summary>读取内嵌的 npbind 模板。缺失/损坏时返回 null。</summary>
         public static byte[] LoadTemplate()
@@ -225,11 +242,12 @@ namespace PkgStudio
         }
 
         /// <summary>
-        /// 用内嵌模板生成一份单记录 npbind.dat：换上目标 NPWR 与组号，并重算 SHA-1。
+        /// 用内嵌模板生成一份单记录 npbind.dat：换上目标 NPWR 与组号，
+        /// 用目标游戏自己的 nptitle 密钥重新加密签名块，并重算 SHA-1。
         /// 只适用于单奖杯集游戏（合集需要原版多记录 npbind，不能这么生成）。
         /// </summary>
-        public static bool BuildFromTemplate(string npwrInput, int label, out byte[] data,
-            out string desc, out string error)
+        public static bool BuildFromTemplate(string npwrInput, int label, byte[] nptitle,
+            out byte[] data, out string desc, out string error)
         {
             data = null;
             desc = null;
@@ -241,6 +259,12 @@ namespace PkgStudio
             if (label < 0 || label > 9)
             {
                 error = "组号 label 应为 0~9（单奖杯集游戏固定 0）";
+                return false;
+            }
+            if (nptitle == null || nptitle.Length < 0x40
+                || nptitle[0] != 'N' || nptitle[1] != 'P' || nptitle[2] != 'T' || nptitle[3] != 'D')
+            {
+                error = "缺少该游戏有效的 nptitle.dat（需要源包里的 nptitle 提供签名加密密钥）";
                 return false;
             }
 
@@ -277,6 +301,39 @@ namespace PkgStudio
             byte[] labelBytes = Encoding.ASCII.GetBytes(label.ToString());
             Array.Copy(labelBytes, 0, rec, 0x14, labelBytes.Length);
 
+            // 0012：用目标游戏 nptitle 密钥加密 160B 签名明文 + PKCS#7(16)；
+            // 0013：IV 全 0（与加密一致）。密钥不匹配时主机会报 0x80551685。
+            byte[] sigPlain = HexBytes(SigPlainHex);
+            if (sigPlain.Length != SigPlainSize)
+            {
+                error = "内置签名明文长度异常（程序本身的问题，请反馈）";
+                return false;
+            }
+            byte[] key = new byte[0x20];
+            Array.Copy(nptitle, 0x20, key, 0, 0x20);
+            byte[] plain = new byte[SigPlainSize + 16];
+            Array.Copy(sigPlain, plain, SigPlainSize);
+            for (int i = SigPlainSize; i < plain.Length; i++) plain[i] = 16;
+            byte[] enc;
+            using (System.Security.Cryptography.Aes aes = System.Security.Cryptography.Aes.Create())
+            {
+                aes.Mode = System.Security.Cryptography.CipherMode.CBC;
+                aes.Padding = System.Security.Cryptography.PaddingMode.None;
+                aes.KeySize = 256;
+                aes.Key = key;
+                aes.IV = new byte[16];
+                using (System.Security.Cryptography.ICryptoTransform e = aes.CreateEncryptor())
+                    enc = e.TransformFinalBlock(plain, 0, plain.Length);
+            }
+            if (enc.Length != 0xB0)
+            {
+                error = "签名块加密长度异常（程序本身的问题，请反馈）";
+                return false;
+            }
+            // 记录内的偏移 = 文件绝对偏移 - 0x80
+            Array.Copy(enc, 0, rec, SigOffsetInFile - NpbindHeaderSize, 0xB0);
+            for (int i = 0; i < 16; i++) rec[IvOffsetInFile - NpbindHeaderSize + i] = 0;
+
             WriteInt32BigEndian(header, 0x0C, NpbindHeaderSize + recSize + NpbindHashSize);
             WriteInt32BigEndian(header, 0x1C, 1);
 
@@ -299,8 +356,49 @@ namespace PkgStudio
                 data = null;
                 return false;
             }
-            desc = npwr + "（label " + label + "）";
+            desc = npwr + "（label " + label + "，签名已用该游戏 nptitle 加密）";
             return true;
+        }
+
+        /// <summary>
+        /// 校验 npbind 的签名块（0012）能否用该游戏 nptitle 的密钥正常解密
+        /// （PKCS#7 填充合法）。不匹配时主机会报 0x80551685（INVALID_NPCOMMSIGN）。
+        /// </summary>
+        public static bool SignatureMatches(byte[] npbind, byte[] nptitle)
+        {
+            try
+            {
+                if (npbind == null || npbind.Length < 0x214) return false;
+                if (nptitle == null || nptitle.Length < 0x40
+                    || nptitle[0] != 'N' || nptitle[1] != 'P' || nptitle[2] != 'T' || nptitle[3] != 'D')
+                    return false;
+                byte[] sig = new byte[0xB0];
+                Array.Copy(npbind, SigOffsetInFile, sig, 0, 0xB0);
+                byte[] iv = new byte[16];
+                Array.Copy(npbind, IvOffsetInFile, iv, 0, 16);
+                byte[] key = new byte[0x20];
+                Array.Copy(nptitle, 0x20, key, 0, 0x20);
+                byte[] pt;
+                using (System.Security.Cryptography.Aes aes = System.Security.Cryptography.Aes.Create())
+                {
+                    aes.Mode = System.Security.Cryptography.CipherMode.CBC;
+                    aes.Padding = System.Security.Cryptography.PaddingMode.None;
+                    aes.KeySize = 256;
+                    aes.Key = key;
+                    aes.IV = iv;
+                    using (System.Security.Cryptography.ICryptoTransform d = aes.CreateDecryptor())
+                        pt = d.TransformFinalBlock(sig, 0, sig.Length);
+                }
+                int pad = pt[pt.Length - 1];
+                if (pad < 1 || pad > 16) return false;
+                for (int i = pt.Length - pad; i < pt.Length; i++)
+                    if (pt[i] != pad) return false;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static int ReadInt32BigEndian(byte[] d, int off)

@@ -4,6 +4,20 @@
 
 ## [未发布]
 
+### 修复：npbind 签名块（NpCommunicationSignature）——0x80551685 / NP-32062-3 根治
+- 审判之逝实测：npbind 修复后装上，解锁器启动即「奖杯服务未就绪 0x80551685」（此前 v10 的
+  NP-32062-3 同源）。psdevwiki + 真实样本解密确认：npbind 的 `0012` 段是 **NpCommunicationSignature**，
+  **AES-256-CBC 加密，密钥 = 该游戏 nptitle.dat 的 0x20-0x40（NP Title Secret），IV = `0013` 段**，
+  明文为 160 字节签名值 + PKCS#7 填充；主机在注册时用包内 nptitle 解密校验，密钥对不上即报
+  `0x80551685 INVALID_NPCOMMSIGN`。
+- 之前「手输编号生成」的 npbind 沿用模板里的签名块（别的游戏密钥加密的），必然报 0x80551685。
+- 现在「手输编号生成」会用**该游戏源包的 nptitle 密钥重新加密签名块**（两份真实样本交叉验证
+  解密算法；明文 160 字节沿用真实样本值），生成「签名可解」的 npbind。右键选文件修复时也会
+  预检签名块与该游戏 nptitle 是否匹配，不匹配弹窗拦截，避免白装一次。
+- `--gen-npbind <NPWR编号> <nptitle.dat> [label] <输出.dat>` 同步需要 nptitle 参数。
+- 另：主机会缺奖杯定义的问题维持「打包前上传 TRP 生成 conf」方案（审判之逝 NPWR20023_00、
+  Village NPWR19904_00 的定义已在主机上）。
+
 ### 修复：多 DLC 组 + 主机缺定义 → 上传 TRP 到主机生成奖杯定义（修复 0x80551626 / NP-32062-3）
 - 审判之逝实测链路：npbind 修复后打包，主机 conf 里没有 `NPWR20023_00` 定义 → 解锁器注册
   失败 0x80551626；改为把 TRP 打进包里，安装/启动时系统用**生成的 npbind** 做奖杯定义提升
