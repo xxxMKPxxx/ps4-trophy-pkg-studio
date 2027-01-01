@@ -234,16 +234,15 @@ namespace PkgStudio
                     && it.HostMissingTrophyDefs.Count > 0;
                 bool hostAllPresent = it.HostTrophyDefsChecked && it.HostMissingTrophyDefs != null
                     && it.HostMissingTrophyDefs.Count == 0;
-                if (nSet == 1 && (hostMissing || it.NpbindRepaired))
+                if (hostMissing && nSet == 1)
                 {
-                    // 单奖杯集 + 主机缺定义（或 npbind 刚修复/生成）：构建会打包 TRP，
-                    // 安装解锁包时由系统生成奖杯定义，注册不再依赖主机先启动过游戏。
+                    // 单奖杯集 + FTP 确认主机缺定义：打包流程会把包内 TRP 上传到
+                    // /user/trophy/conf/ 生成定义（实测打进包里反而会 NP-32062-3）。
                     risk = Math.Max(risk, 1);
                     notes.Add("多 DLC 奖杯组（TRP 含 " + groups + " 个 GRxxx.PNG 图标），主机上没有该奖杯集的定义"
-                        + (hostMissing ? "（FTP 确认缺 " + it.HostMissingTrophyDefs[0] + "）" : "（npbind 为修复/生成值，主机上多半没有定义）")
-                        + "：构建将打包 trophy00.trp，安装解锁包时自动生成奖杯定义，无需先启动游戏。"
-                        + "注意：npbind 里的编号必须与该游戏奖杯集一致，输错可能导致注册中断留下空记录（NP-32339-0）。");
-                    if (shortText.Length == 0) shortText = "多DLC组，将打包TRP";
+                        + "（FTP 确认缺 " + it.HostMissingTrophyDefs[0] + "）：生成 PKG 时会把包内 TRP 上传到主机"
+                        + " /user/trophy/conf/ 生成奖杯定义，之后解锁器即可注册，无需先启动游戏。");
+                    if (shortText.Length == 0) shortText = "多DLC组，将生成定义";
                 }
                 else if (hostAllPresent)
                 {
@@ -255,9 +254,9 @@ namespace PkgStudio
                 else
                 {
                     risk = Math.Max(risk, 2);
-                    notes.Add("多 DLC 奖杯组（TRP 含 " + groups + " 个 GRxxx.PNG 图标）：为避免主机奖杯库出现空记录，"
-                        + "构建会自动不打包 trophy00.trp；需主机已存在该游戏的奖杯定义（先在 PS4 启动一次该游戏），"
-                        + "否则解锁器无法注册奖杯（0x80551626）。");
+                    notes.Add("多 DLC 奖杯组（TRP 含 " + groups + " 个 GRxxx.PNG 图标）：构建不打包 trophy00.trp，"
+                        + "需主机已存在该游戏的奖杯定义（先在 PS4 启动一次该游戏），否则解锁器无法注册奖杯"
+                        + "（0x80551626）。连接 FTP 后生成 PKG 可自动上传 TRP 生成定义。");
                     if (shortText.Length == 0) shortText = "多DLC组，需先启动游戏";
                 }
             }

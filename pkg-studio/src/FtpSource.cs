@@ -505,6 +505,93 @@ namespace PkgStudio
             return null;
         }
 
+        /// <summary>
+        /// 确保主机上有该游戏（单奖杯集）的奖杯定义：
+        /// /user/trophy/conf/&lt;NPWR&gt;/TROPHY.TRP 缺失时，把包内 TRP + TRPPARAM.INI 上传生成。
+        /// 返回 null = 无需处理或已就绪；"uploaded: NPWRxxxxx_00" = 刚上传成功；
+        /// 其他字符串 = 错误说明。FTP 不可达时不做任何事。
+        /// </summary>
+        public static string EnsureHostTrophyDef(GameItem it, string host, int port)
+        {
+            if (it == null || string.IsNullOrEmpty(host)) return null;
+            if (it.Npbind == null || TrophyCheck.IsClearedNpbind(it.Npbind)) return null;
+            if (!TrophyCheck.IsValidTrp(it.Trophy)) return null;
+
+            int declared, malformed;
+            bool weird;
+            List<TrophyCheck.SetInfo> sets = TrophyCheck.ParseNpBind(it.Npbind, out declared,
+                out malformed, out weird);
+            if (sets.Count != 1) return null;   // 合集不自动生成，各作需各自定义
+            string commid = sets[0].CommId ?? "";
+            if (!commid.StartsWith("NPWR", StringComparison.Ordinal) || commid.Length != 12) return null;
+            if (!commid.EndsWith("_00", StringComparison.Ordinal)) commid = commid.Substring(0, 9) + "_00";
+
+            string root = "ftp://" + host + ":" + port + "/";
+            bool? exists = FtpFileExists(root + "user/trophy/conf/" + commid + "/TROPHY.TRP");
+            if (exists == true || exists == null) return null;   // 已有定义 / FTP 不可判断
+
+            string err = UploadHostTrophyDef(host, port, commid, it.Trophy);
+            return err == null ? "uploaded:" + commid : "ERROR: " + err;
+        }
+
+        /// <summary>
+        /// 上传 TRP + 自动生成的 TRPPARAM.INI 到主机 /user/trophy/conf/&lt;NPWR&gt;/。
+        /// 成功返回 null，失败返回错误信息。
+        /// </summary>
+        public static string UploadHostTrophyDef(string host, int port, string commid, byte[] trp)
+        {
+            if (string.IsNullOrEmpty(host) || string.IsNullOrEmpty(commid) || trp == null || trp.Length == 0)
+                return "参数不完整";
+            string root = "ftp://" + host + ":" + port + "/";
+            string conf = root + "user/trophy/conf/" + commid;
+            try
+            {
+                FtpWebRequest mkd = (FtpWebRequest)WebRequest.Create(conf);
+                mkd.Credentials = new NetworkCredential("anonymous", "anonymous@");
+                mkd.Method = WebRequestMethods.Ftp.MakeDirectory;
+                mkd.UsePassive = true;
+                mkd.Timeout = TimeoutMs;
+                try { using (mkd.GetResponse()) { } }
+                catch { /* 目录已存在 */ }
+
+                StoreBytes(conf + "/TROPHY.TRP", trp);
+                byte[] ini = Encoding.UTF8.GetBytes(
+                    "TROPSYSVER=1.0\r\nTROPTITLEID=" + commid + "\r\nNPCOMMID=" + commid
+                    + "\r\nTROPAPPVER=1.0\r\n");
+                StoreBytes(conf + "/TRPPARAM.INI", ini);
+
+                bool? ok = FtpFileExists(conf + "/TROPHY.TRP");
+                if (ok != true) return "上传后校验失败（TROPHY.TRP 不可见）";
+                Log.Write("已上传主机奖杯定义: " + conf + "/（TRP " + trp.Length + "B）");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
+        }
+
+        private static void StoreBytes(string url, byte[] data)
+        {
+            FtpWebRequest req = (FtpWebRequest)WebRequest.Create(url);
+            req.Credentials = new NetworkCredential("anonymous", "anonymous@");
+            req.Method = WebRequestMethods.Ftp.UploadFile;
+            req.UsePassive = true;
+            req.UseBinary = true;
+            req.KeepAlive = false;
+            req.Timeout = TimeoutMs;
+            req.ReadWriteTimeout = TimeoutMs;
+            req.ContentLength = data.Length;
+            using (Stream s = req.GetRequestStream())
+            {
+                s.Write(data, 0, data.Length);
+            }
+            using (FtpWebResponse resp = (FtpWebResponse)req.GetResponse())
+            {
+                Log.Write("STOR " + url.Substring(url.LastIndexOf('/') + 1) + " -> " + resp.StatusDescription.Trim());
+            }
+        }
+
         private static byte[] Download(string url)
         {
             return Download(url, 2);

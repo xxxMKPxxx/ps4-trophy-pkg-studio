@@ -1167,8 +1167,9 @@ namespace PkgStudio
         }
 
         /// <summary>
-        /// 非 FTP 来源的包（本地 pkg / 压缩包 / 网盘直链）也能查主机奖杯定义是否齐全，
-        /// 有 PS4 IP 就顺手查一次，多 DLC 组等提醒就能落到「主机缺定义」的准确提示上。
+        /// 非 FTP 来源的包（本地 pkg / 压缩包 / 网盘直链）也能查主机奖杯定义是否齐全；
+        /// 单奖杯集且缺定义时，弹窗确认后把包内 TRP 上传到 /user/trophy/conf/ 生成定义
+        /// （实测打进包里的 TRP 会因生成 npbind 提升失败报 NP-32062-3，上传 conf 才是正解）。
         /// </summary>
         private void CheckHostTrophyDefsFor(GameItem it)
         {
@@ -1181,6 +1182,40 @@ namespace PkgStudio
                 string root = "ftp://" + host + ":" + FtpPort + "/";
                 FtpSource.CheckHostTrophyDefs(it, root, null);
                 TrophyCheck.Analyze(it);
+
+                if (it.HostMissingTrophyDefs != null && it.HostMissingTrophyDefs.Count > 0
+                    && it.Trophy != null && TrophyCheck.IsValidTrp(it.Trophy))
+                {
+                    int dec, mal; bool weird;
+                    List<TrophyCheck.SetInfo> sets = TrophyCheck.ParseNpBind(it.Npbind, out dec, out mal, out weird);
+                    if (sets.Count == 1)
+                    {
+                        DialogResult r = MessageBox.Show(
+                            (it.Title ?? it.TitleId) + " 的奖杯集 " + string.Join("、", it.HostMissingTrophyDefs.ToArray())
+                            + " 在主机上没有定义，解锁器会注册失败（0x80551626）。\r\n\r\n"
+                            + "是否把包内 TRP（" + (it.Trophy.Length / 1024) + " KB）上传到主机"
+                            + " /user/trophy/conf/ 生成奖杯定义？\r\n生成后即可注册，无需先启动游戏。",
+                            "生成主机奖杯定义", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                        if (r == DialogResult.Yes)
+                        {
+                            string err = FtpSource.UploadHostTrophyDef(host, FtpPort,
+                                it.HostMissingTrophyDefs[0], it.Trophy);
+                            if (err == null)
+                            {
+                                MessageBox.Show("已生成主机奖杯定义：" + it.HostMissingTrophyDefs[0]
+                                    + "\r\n\r\n继续打包 / 安装解锁器即可注册。",
+                                    "生成主机奖杯定义", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                FtpSource.CheckHostTrophyDefs(it, root, null);
+                                TrophyCheck.Analyze(it);
+                            }
+                            else
+                            {
+                                MessageBox.Show("上传失败：" + err, "生成主机奖杯定义",
+                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            }
+                        }
+                    }
+                }
             }
             catch { }
         }
@@ -1329,7 +1364,20 @@ namespace PkgStudio
                     }
                     else if (cur.Source != "FTP")
                     {
-                        // 本地/网盘来源也能查主机奖杯定义（多 DLC 组等提醒落到「主机缺定义」）
+                        // 本地/网盘来源也能查主机奖杯定义（缺定义时引导上传 TRP 生成）
+                        CheckHostTrophyDefsFor(cur);
+                        foreach (DataGridViewRow gr in grid.Rows)
+                        {
+                            if (ReferenceEquals(gr.Tag, cur))
+                            {
+                                UpdateRow(gr.Index, cur);
+                                break;
+                            }
+                        }
+                    }
+                    else if (cur.Npbind != null && !cur.HostTrophyDefsChecked)
+                    {
+                        // FTP 源但 npbind 刚修复过：EnsureFiles 提前返回没做 conf 检查，这里补上
                         CheckHostTrophyDefsFor(cur);
                         foreach (DataGridViewRow gr in grid.Rows)
                         {

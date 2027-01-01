@@ -733,6 +733,21 @@ namespace PkgStudio
         private string BuildOne(GameItem item, string outDir, Action<string> log)
         {
             log("生成解锁包…");
+            // 主机缺奖杯定义时自动上传 TRP 生成 /user/trophy/conf/（与主列表打包前的引导一致，静默执行）
+            try
+            {
+                string ip = AppSettings.LastIp;
+                if (!string.IsNullOrWhiteSpace(ip) && item != null)
+                {
+                    int port = AppSettings.ParsePort(AppSettings.FtpPort, 2121);
+                    string res = FtpSource.EnsureHostTrophyDef(item, ip, port);
+                    if (res != null && res.StartsWith("uploaded:", StringComparison.Ordinal))
+                        log("已在主机生成奖杯定义：" + res.Substring("uploaded:".Length) + "（/user/trophy/conf/）");
+                    else if (res != null && res.StartsWith("ERROR:", StringComparison.Ordinal))
+                        log("主机奖杯定义生成失败：" + res.Substring("ERROR:".Length));
+                }
+            }
+            catch { }
             string pkg = PkgBuilder.Build(item, templateDir, outDir, workRoot, log, fastMode);
             log("已生成：" + pkg);
             return pkg;
