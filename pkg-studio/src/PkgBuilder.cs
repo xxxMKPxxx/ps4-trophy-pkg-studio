@@ -153,6 +153,12 @@ namespace PkgStudio
                 //      force-trophy-trp 强制打包 TRP（对照实验用，危险）
                 int grps = CountTrophyGroupIcons(it.Trophy);
                 int npCommIds = CountNpCommIds(it.Npbind);
+                // 包内 trophyNN.trp 的编号 NN 必须等于 npbind 里的 NP Service Label，
+                // 否则启动时系统 promote 校验直接拒绝（klog: sceNpTrophyVshPromoteCheckRecoveryRequired2
+                // ret=805516f7，界面 NP-34940-0「无法启动应用程序」，eboot 都跑不到）。
+                // 绝大多数游戏 label 是 '0'（→ trophy00.trp），少数单组游戏（热血物语SP 等）是 '1'。
+                int trpLabel = SingleServiceLabel(it.Npbind);
+                string trpName = "trophy" + trpLabel.ToString("00") + ".trp";
                 bool validTrp = TrophyCheck.IsValidTrp(it.Trophy);
                 bool markerNoTrp = File.Exists(Path.Combine(templateDir, "no-trophy-trp"));
                 bool markerForceTrp = File.Exists(Path.Combine(templateDir, "force-trophy-trp"));
@@ -223,12 +229,19 @@ namespace PkgStudio
                     }
                     else
                     {
-                        log("单组奖杯集（无 DLC 组），正常打包 trophy00.trp");
-                        Log.Write("TRP 组数=0（单组），正常打包 TRP");
+                        log("单组奖杯集（无 DLC 组），正常打包 " + trpName
+                            + "（npbind 服务标签 " + trpLabel + "）");
+                        Log.Write("TRP 组数=0（单组），正常打包 TRP: " + trpName
+                            + "（npbind 服务标签 " + trpLabel + "）");
                     }
                     string trophyDir = Path.Combine(sceSys, "trophy");
                     Directory.CreateDirectory(trophyDir);
-                    File.WriteAllBytes(Path.Combine(trophyDir, "trophy00.trp"), it.Trophy);
+                    // 模板自带的占位 trophy00.trp 先删掉（label!=0 时目标文件名不是它，留着没用）
+                    string staleTrp = Path.Combine(trophyDir, "trophy00.trp");
+                    if (!string.Equals(trpName, "trophy00.trp", StringComparison.OrdinalIgnoreCase)
+                        && File.Exists(staleTrp))
+                        File.Delete(staleTrp);
+                    File.WriteAllBytes(Path.Combine(trophyDir, trpName), it.Trophy);
                 }
 
                 // 4.5 eboot：默认用自研 UI 版（unlocker-app，CI 放在 template/eboot.bin）。
@@ -361,6 +374,15 @@ namespace PkgStudio
                     log("gp4 已移除 trophy00.trp 条目");
                     Log.Write("no-trophy-trp: 已从 gp4 移除 sce_sys/trophy/trophy00.trp");
                 }
+                else if (!string.Equals(trpName, "trophy00.trp", StringComparison.OrdinalIgnoreCase))
+                {
+                    // 模板 gp4 里写死的是 sce_sys/trophy/trophy00.trp；TRP 文件名编号必须跟
+                    // npbind 的服务标签一致，否则启动时 promote 校验报 805516f7（NP-34940-0）。
+                    xml = xml.Replace("trophy00.trp", trpName);
+                    log("gp4 的奖杯条目改为 sce_sys/trophy/" + trpName);
+                    Log.Write("trp 改名: sce_sys/trophy/trophy00.trp -> sce_sys/trophy/" + trpName
+                        + "（npbind 服务标签 " + trpLabel + "）");
+                }
 
                 if ((hasOrder || hasFont || hasGames)
                     && xml.IndexOf("</files>", StringComparison.Ordinal) > 0)
@@ -434,6 +456,25 @@ namespace PkgStudio
                 throw new Exception("gp4 的 content_id 格式异常");
 
             return xml.Substring(0, start) + newContentId + xml.Substring(end);
+        }
+
+        /// <summary>
+        /// 单奖杯集游戏的 NP Service Label（npbind 第一块 +16 的 ASCII 数字，'0'→0、'1'→1）。
+        /// 注意：包内 trophyNN.trp 的 NN 必须等于这个数字，否则系统启动校验报 0x805516F7
+        /// （NP-34940-0）。多奖杯集（npbind 多块）返回 0——多奖杯集本来就不打包 TRP。
+        /// </summary>
+        internal static int SingleServiceLabel(byte[] npbind)
+        {
+            if (npbind == null || npbind.Length < 0x94)
+                return 0;
+            int blocks = (npbind[28] << 24) | (npbind[29] << 16) | (npbind[30] << 8) | npbind[31];
+            if (blocks != 1)
+                return 0;
+            if (npbind[0x84] != (byte)'N' || npbind[0x85] != (byte)'P'
+                || npbind[0x86] != (byte)'W' || npbind[0x87] != (byte)'R')
+                return 0;
+            byte c = npbind[0x94];
+            return (c >= (byte)'0' && c <= (byte)'9') ? (c - (byte)'0') : 0;
         }
 
         /// <summary>

@@ -4,6 +4,21 @@
 
 ## [未发布]
 
+### 修复：单组游戏 npbind 服务标签非 0 时打出的包启动报 NP-34940-0（0x805516F7）
+- 现象：热血物语SP（NPWR37739，XDPX54520）/ 热血三国志 乱世风云（NPWR42899，XDPX46416）
+  两个包装上后启动报 `NP-34940-0`（Cannot start application），解锁器日志里没有任何运行记录。
+- 原因：这两个游戏的 `npbind.dat` 只有一块但 NP Service Label 是 `'1'`（不是常见的 `'0'`）。
+  包内 `sce_sys/trophy/trophyNN.trp` 的编号 NN 必须等于这个服务标签；PkgBuilder 以前一律写
+  `trophy00.trp`（gp4 里也写死），系统启动时的 promote 校验
+  （`sceNpTrophyVshPromoteCheckRecoveryRequired2`）返回 `0x805516f7`
+  `SCE_NP_TROPHY_ERROR_SERVICE_LABEL_NOT_MATCH`，直接拦住启动。
+- 修复（PkgBuilder）：
+  - 新增 `SingleServiceLabel(npbind)`：单块 npbind 读块 +0x10 的 ASCII 数字作服务标签；
+  - 单组打包 TRP 时写 `sce_sys/trophy/trophyNN.trp`（NN=标签，`00`/`01`…），并删除模板占位
+    `trophy00.trp`；gp4 里原来写死的 `trophy00.trp` 条目同步改名；
+  - 不打包 TRP 的分支（多组 / 多 commid / 无 TRP）逻辑不变。
+  - 解锁器读取的 `games.csv` 本来就按同一字节生成 label，无需改动。
+
 ### 新功能：发送到 PS4 安装（移植自 Loopayeh/pkg-sender）
 - 主界面新增勾选框「打包后发送到 PS4 安装」与按钮「发送到 PS4」（发送最近生成的 PKG）。
 - 新增 `src/Ps4Sender.cs`：电脑端 TCP HTTP 文件服务（默认 9898，被占则顺延），
