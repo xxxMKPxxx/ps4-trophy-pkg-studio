@@ -89,6 +89,38 @@ namespace PkgStudio
             return PushGoldHen(psIp, pcIp, manifestUrl, srv.Size, title, titleId, contentId, category, iconPng, log);
         }
 
+        /// <summary>
+        /// 读生成出来的 PKG 自带的 CONTENT_ID（文件头 0x40 起 36 字节 ASCII，
+        /// 例如 EP3678-XDPX06913_00-ADPOFE0000000001）。
+        ///
+        /// 必须把这个发给主机，不能用原游戏的 CONTENT_ID：BGFT 按 CONTENT_ID 的
+        /// 第二段（CUSA13910 之类）认应用。发原游戏的 ID 时，只要原游戏已安装，
+        /// 主机直接回 SCE_BGFT_ERROR_SAME_APPLICATION_ALREADY_INSTALLED
+        /// （klog: [BGFT] ERROR: [2289] ...），界面看起来就是「发送失败」。
+        /// </summary>
+        public static string ReadPkgContentId(string pkgPath)
+        {
+            try
+            {
+                using (FileStream fs = new FileStream(pkgPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    if (fs.Length < 0x64) return null;
+                    fs.Position = 0x40;
+                    byte[] b = new byte[0x24];
+                    if (fs.Read(b, 0, b.Length) != b.Length) return null;
+                    int n = 0;
+                    while (n < b.Length && b[n] != 0) n++;
+                    string s = Encoding.ASCII.GetString(b, 0, n).Trim();
+                    if (s.Length < 16 || s.IndexOf('-') < 0) return null;
+                    return s;
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         /// <summary>程序退出时调用：关掉还在后台的文件服务。</summary>
         public static void StopServer()
         {

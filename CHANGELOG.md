@@ -4,6 +4,15 @@
 
 ## [未发布]
 
+### 修复：发送到 PS4 报「已安装相同应用」→ 发送失败（BGFT 2289）
+- 现象：GoldHEN 路径注入成功、清单也发出了，但主机通知里安装失败；klog：
+  `[BGFT] ERROR: [2289] SCE_BGFT_ERROR_SAME_APPLICATION_ALREADY_INSTALLED`
+  （Sekiro 等原游戏已安装的包必现）。
+- 原因：发给主机的 CONTENT_ID 用了**原游戏**的（源 appmeta param.sfo 的 CONTENT_ID），
+  BGFT 按 CONTENT_ID 第二段（CUSA13910…）认应用 → 原游戏已安装 → 直接拒绝。
+- 修复：新增 `Ps4Sender.ReadPkgContentId(pkgPath)` 读生成包文件头 0x40 起的 CONTENT_ID
+  （`EP3678-XDPX<id>_00-ADPOFE0000000001`），MainForm 发送时优先用它，读不到才退回 it.ContentId。
+
 ### 修复：单组游戏 npbind 服务标签非 0 时打出的包启动报 NP-34940-0（0x805516F7）
 - 现象：热血物语SP（NPWR37739，XDPX54520）/ 热血三国志 乱世风云（NPWR42899，XDPX46416）
   两个包装上后启动报 `NP-34940-0`（Cannot start application），解锁器日志里没有任何运行记录。

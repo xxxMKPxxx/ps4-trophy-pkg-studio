@@ -1165,7 +1165,11 @@ namespace PkgStudio
                 {
                     string name = it == null ? Path.GetFileNameWithoutExtension(pkg) : it.Title;
                     string tid = it == null ? "" : it.TitleId;
-                    string cid = it == null ? "" : it.ContentId;
+                    // CONTENT_ID 必须用生成包自己的（EP3678-XDPXxxxxx_00-...）：用原游戏的 ID
+                    // 会让 BGFT 按原游戏 TITLE_ID 认应用，原游戏已装时报 2289
+                    // SAME_APPLICATION_ALREADY_INSTALLED（看起来就是「发送失败」）。
+                    string cid = Ps4Sender.ReadPkgContentId(pkg);
+                    if (string.IsNullOrEmpty(cid)) cid = it == null ? "" : it.ContentId;
                     string cat = it == null ? "gd" : it.Category;
                     byte[] icon = it == null ? null : it.Icon0;
                     string msg = await Task.Run(() => Ps4Sender.Send(host, pkg, name, tid, cid, cat, icon,
