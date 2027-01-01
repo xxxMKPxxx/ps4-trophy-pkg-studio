@@ -80,7 +80,8 @@ namespace PkgStudio
                 sb.AppendLine("nptitle_head=" + Hex(it.Nptitle, 8));
                 sb.AppendLine("npbind_head=" + Hex(it.Npbind, 8));
                 sb.AppendLine("trophy_head=" + Hex(it.Trophy, 8));
-                sb.AppendLine("npbind_zero=" + NpbindFix.IsAllZero(it.Npbind));
+                sb.AppendLine("npbind_nonzero=" + TrophyCheck.CountNonZero(it.Npbind));
+                sb.AppendLine("npbind_cleared=" + TrophyCheck.IsClearedNpbind(it.Npbind));
                 sb.AppendLine("reg_risk=" + it.RegRisk);
                 sb.AppendLine("reg_short=" + it.RegShort);
                 if (it.RegWarnings != null)
@@ -168,7 +169,8 @@ namespace PkgStudio
             sb.AppendLine("trophy=" + (it.Trophy == null ? "null" : it.Trophy.Length.ToString()));
             sb.AppendLine("trophies=" + (it.Trophies == null ? 0 : it.Trophies.Count));
             sb.AppendLine("trophy_head=" + Hex(it.Trophy, 8));
-            sb.AppendLine("npbind_zero=" + NpbindFix.IsAllZero(it.Npbind));
+            sb.AppendLine("npbind_nonzero=" + TrophyCheck.CountNonZero(it.Npbind));
+            sb.AppendLine("npbind_cleared=" + TrophyCheck.IsClearedNpbind(it.Npbind));
             sb.AppendLine("npbind_repaired=" + it.NpbindRepaired);
             sb.AppendLine("reg_risk=" + it.RegRisk);
             sb.AppendLine("reg_short=" + it.RegShort);

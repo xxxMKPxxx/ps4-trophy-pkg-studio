@@ -691,7 +691,8 @@ namespace PkgStudio
             if (d == null) return "没有读到";
             string desc, err;
             if (NpbindFix.Validate(d, out desc, out err)) return desc;
-            if (TrophyCheck.IsAllZero(d)) return "全为 0（" + d.Length + " 字节，需修复）";
+            if (TrophyCheck.IsClearedNpbind(d))
+                return "被清空（" + d.Length + " 字节，只有 " + TrophyCheck.CountNonZero(d) + " 个非零字节，需修复）";
             return "解析不出 NPCOMMID（" + d.Length + " 字节，需修复）";
         }
 

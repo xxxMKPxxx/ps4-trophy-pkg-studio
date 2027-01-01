@@ -43,7 +43,9 @@ namespace PkgStudio
             if (sets.Count == 0)
             {
                 error = "这不是有效的 npbind.dat：解析不出 NPWRxxxxx_yy 奖杯集"
-                    + (TrophyCheck.IsAllZero(data) ? "（文件内容是全 0）" : "");
+                    + (TrophyCheck.IsClearedNpbind(data)
+                        ? "（文件被清空，只有 " + TrophyCheck.CountNonZero(data) + " 个非零字节）"
+                        : "");
                 return false;
             }
 
