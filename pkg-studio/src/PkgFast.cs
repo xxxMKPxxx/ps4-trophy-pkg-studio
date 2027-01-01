@@ -106,6 +106,10 @@ namespace PkgStudio
 
                 it.Kind = GameItem.KindOf(it.Category);
 
+                TrophyCheck.Analyze(it);
+                foreach (string w in it.RegWarnings)
+                    Log.Write("奖杯注册提醒(pkg直读): " + w);
+
                 Log.Write("pkg 直读: " + it.Title + " / " + it.TitleId + " / " + it.Category
                     + " | param=" + Size(it.Param)
                     + " nptitle=" + Size(it.Nptitle)

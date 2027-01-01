@@ -32,6 +32,17 @@ namespace PkgStudio
         public string TrophyError;   // FTP 源主机上缺少有效 TROPHY.TRP 时的原因（非空则列表标红提示）
         public byte[] Icon0;         // 游戏自己的 icon0.png，用作解锁器图标的底图
 
+        // 奖杯注册风险自检（TrophyCheck.Analyze 填充）：0 正常 / 1 注意 / 2 高风险。
+        // 用来在导入源头就提示「哪些游戏打包后可能注册不上奖杯、需要主机先有奖杯定义」。
+        public int RegRisk;
+        public string RegShort;      // 列表状态列用的简短后缀
+        public string RegDetail;     // 完整说明（多行，悬停/弹窗/日志用）
+        public System.Collections.Generic.List<string> RegWarnings = new System.Collections.Generic.List<string>();
+
+        // FTP 源专用：主机 /user/trophy/conf/<NPWR>/TROPHY.TRP 的检查结果
+        public bool HostTrophyDefsChecked;
+        public System.Collections.Generic.List<string> HostMissingTrophyDefs = new System.Collections.Generic.List<string>();
+
         public bool Usable
         {
             get { return Kind == GameKind.Game; }
@@ -67,7 +78,15 @@ namespace PkgStudio
             get
             {
                 if (Kind == GameKind.Game)
-                    return string.IsNullOrEmpty(TrophyError) ? "可打包" : "缺少奖杯文件（不可打包）";
+                {
+                    if (!string.IsNullOrEmpty(TrophyError))
+                        return "缺少奖杯文件（不可打包）";
+                    if (RegRisk >= 2 && !string.IsNullOrEmpty(RegShort))
+                        return "可打包 ⚠ " + RegShort;
+                    if (RegRisk == 1 && !string.IsNullOrEmpty(RegShort))
+                        return "可打包（" + RegShort + "）";
+                    return "可打包";
+                }
                 if (Kind == GameKind.Unknown) return "类别无法识别，不可用";
                 return "不可用（" + KindText + "不能做奖杯包）";
             }

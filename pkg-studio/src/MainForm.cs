@@ -629,6 +629,7 @@ namespace PkgStudio
             int ok = 0, notGame = 0, bad = 0;
             string singleError = null;
             string notGameTitle = null;
+            List<GameItem> risky = new List<GameItem>();
 
             SetBusy(true, "读取 pkg…");
 
@@ -685,6 +686,7 @@ namespace PkgStudio
                     }
 
                     UpdateRow(row, quick);
+                    if (quick.RegRisk > 0) risky.Add(quick);
                     ok++;
                 }
                 catch (Exception ex)
@@ -716,6 +718,8 @@ namespace PkgStudio
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
+
+            ShowRegWarnings(risky);
         }
 
         private void ClearList()
@@ -808,8 +812,8 @@ namespace PkgStudio
 
             DataGridViewRow row = grid.Rows[i];
             row.Tag = it;
-            if (!it.Usable || !string.IsNullOrEmpty(it.TrophyError))
-                row.DefaultCellStyle.ForeColor = Color.Firebrick;
+            row.DefaultCellStyle.ForeColor = RowColor(it);
+            row.Cells[4].ToolTipText = it.RegDetail ?? "";
             ApplyGridFilter();
             return i;
         }
@@ -826,9 +830,45 @@ namespace PkgStudio
             row.Cells[3].Value = it.KindText;
             row.Cells[4].Value = it.StatusText;
             row.Tag = it;
-            row.DefaultCellStyle.ForeColor = (it.Usable && string.IsNullOrEmpty(it.TrophyError))
-                ? Color.Black : Color.Firebrick;
+            row.DefaultCellStyle.ForeColor = RowColor(it);
+            row.Cells[4].ToolTipText = it.RegDetail ?? "";
             ApplyGridFilter();
+        }
+
+        private static Color RowColor(GameItem it)
+        {
+            if (!it.Usable || !string.IsNullOrEmpty(it.TrophyError)) return Color.Firebrick;
+            if (it.RegRisk >= 2) return Color.DarkOrange;
+            if (it.RegRisk == 1) return Color.DarkGoldenrod;
+            return Color.Black;
+        }
+
+        /// <summary>导入/提取后在源头就把可能「打包装不进/注册不上奖杯」的游戏提醒出来。</summary>
+        private void ShowRegWarnings(List<GameItem> risky)
+        {
+            if (risky == null || risky.Count == 0) return;
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("以下游戏打包后可能出现「无法注册奖杯 / RegisterContext 失败」，请先看提醒：");
+            sb.AppendLine();
+            int n = 0;
+            foreach (GameItem it in risky)
+            {
+                if (n >= 6)
+                {
+                    sb.AppendLine("……另有 " + (risky.Count - n) + " 个，详见列表橙色状态与悬停说明。");
+                    break;
+                }
+                sb.AppendLine("· " + (it.Title ?? "") + " [" + it.TitleId + "]：" + it.RegShort);
+                string detail = it.RegDetail ?? "";
+                string firstLine = detail.Replace("· ", "").Replace("\r\n", "\n").Split('\n')[0];
+                if (firstLine.Length > 0)
+                    sb.AppendLine("  " + (firstLine.Length > 160 ? firstLine.Substring(0, 160) + "…" : firstLine));
+                n++;
+            }
+            sb.AppendLine();
+            sb.AppendLine("多数情况：先在 PS4 上启动一次对应游戏（合集需各作都启动过），让系统生成奖杯定义，再打包/安装即可。");
+            sb.AppendLine("完整说明见主列表「状态」列悬停提示，以及 pkgstudio.log。");
+            MessageBox.Show(sb.ToString(), "奖杯注册提醒", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         // ---------------- FTP ----------------
@@ -946,6 +986,18 @@ namespace PkgStudio
                         await Task.Run(() => FtpSource.EnsureFiles(cur, delegate (string s) { }));
                     else if (!cur.FilesLoaded)
                         await Task.Run(() => PkgReader.EnsureFiles(cur, tpl, wr, delegate (string s) { }));
+
+                    // 源文件补齐/自检后刷新一次状态列与提醒
+                    foreach (DataGridViewRow gr in grid.Rows)
+                    {
+                        if (ReferenceEquals(gr.Tag, cur))
+                        {
+                            UpdateRow(gr.Index, cur);
+                            break;
+                        }
+                    }
+                    if (cur.RegRisk > 0)
+                        Status("打包 " + cur.Title + "（⚠ " + cur.RegShort + "）…");
 
                     bool fast = chkFast.Checked;
                     string pkg = await Task.Run(() => PkgBuilder.Build(cur, tpl, od, wr,

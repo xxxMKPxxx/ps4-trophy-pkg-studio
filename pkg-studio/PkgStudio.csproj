@@ -70,6 +70,7 @@
     <Compile Include="src\AppSettings.cs" />
     <Compile Include="src\ChunkSource.cs" />
     <Compile Include="src\RemoteFetch.cs" />
+    <Compile Include="src\TrophyCheck.cs" />
     <Compile Include="src\RemoteArchive.cs" />
     <Compile Include="src\LocalArchive.cs" />
     <Compile Include="src\AdvancedForm.cs" />

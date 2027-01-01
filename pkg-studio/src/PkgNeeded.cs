@@ -191,6 +191,11 @@ namespace PkgStudio
                     it.Kind = GameItem.KindOf(it.Category);
                 }
 
+                // 源头上做奖杯注册风险自检，导入/按需读取阶段就给出提醒
+                TrophyCheck.Analyze(it);
+                foreach (string w in it.RegWarnings)
+                    Log.Write("奖杯注册提醒(" + tag + "): " + w);
+
                 Log.Write("按需读取完成(" + tag + ", " + watch.ElapsedMilliseconds + " ms): " + it.Title + " / " + it.TitleId
                     + " / param=" + Size(it.Param)
                     + " nptitle=" + Size(it.Nptitle)

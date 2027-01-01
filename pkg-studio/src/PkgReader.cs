@@ -104,6 +104,10 @@ namespace PkgStudio
             it.Npbind = ReadFirst(work, "npbind.dat");
             it.Trophy = ReadFirst(work, "trophy*.trp");   // 不只认 trophy00（有的包是 01/02 起）
 
+            TrophyCheck.Analyze(it);
+            foreach (string w in it.RegWarnings)
+                Log.Write("奖杯注册提醒(PKG导入): " + w);
+
             Log.Write("导入结果(" + watch.ElapsedMilliseconds + " ms): " + it.Title + " / " + it.TitleId
                 + " / " + it.Category
                 + " / nptitle=" + (it.Nptitle == null ? "无" : it.Nptitle.Length + "B")
@@ -117,7 +121,10 @@ namespace PkgStudio
         public static void EnsureFiles(GameItem it, string templateDir, string workRoot, Action<string> log)
         {
             if (it.FilesLoaded)
+            {
+                TrophyCheck.Analyze(it);
                 return;
+            }
 
             string work = it.CacheDir;
             if (string.IsNullOrEmpty(work))
@@ -226,7 +233,12 @@ namespace PkgStudio
             if (it.Nptitle == null) throw new Exception("包里没有 nptitle.dat");
             // trophy 是可选的：没有 trophyNN.trp 的包走 no-trophy-trp（靠主机已有定义）
 
+            TrophyCheck.Analyze(it);
+            foreach (string w in it.RegWarnings)
+                Log.Write("奖杯注册提醒(PKG补齐): " + w);
             log("已补齐 " + it.TitleId);
+            if (it.RegRisk > 0)
+                log("⚠ 奖杯注册提醒：" + it.RegShort);
         }
 
         /// <summary>param.sfo / nptitle / npbind / trophy 四个是否都已经在缓存里。</summary>

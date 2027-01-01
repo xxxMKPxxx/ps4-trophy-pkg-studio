@@ -451,6 +451,8 @@ namespace PkgStudio
                         delegate { return remoteCancel; });
                     if (!item.Usable || !item.FilesLoaded)
                         throw new Exception("读到的元数据不完整（param/nptitle/npbind 缺件）");
+                    foreach (string w in item.RegWarnings)
+                        ReportRemote(new RemoteTick { Log = "  ⚠ 奖杯注册提醒：" + w });
                     ReportRemote(new RemoteTick { Log = "  本次下载 " + FormatSize(got)
                         + "，" + item.Title + " / " + item.TitleId });
                     string pkg = BuildOne(item, args.OutDir,
@@ -670,6 +672,8 @@ namespace PkgStudio
                         delegate { return localCancel; });
                     if (!item.Usable || !item.FilesLoaded)
                         throw new Exception("读到的元数据不完整（param/nptitle/npbind 缺件）");
+                    foreach (string w in item.RegWarnings)
+                        ReportLocal(new LocalTick { Log = "  ⚠ 奖杯注册提醒：" + w });
                     ReportLocal(new LocalTick { Log = "  仅消费 " + FormatSize(consumed)
                         + "，" + item.Title + " / " + item.TitleId });
                     string pkg = BuildOne(item, args.OutDir,

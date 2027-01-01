@@ -149,6 +149,11 @@ namespace PkgStudio
             sb.AppendLine("trophy=" + (it.Trophy == null ? "null" : it.Trophy.Length.ToString()));
             sb.AppendLine("trophies=" + (it.Trophies == null ? 0 : it.Trophies.Count));
             sb.AppendLine("trophy_head=" + Hex(it.Trophy, 8));
+            sb.AppendLine("reg_risk=" + it.RegRisk);
+            sb.AppendLine("reg_short=" + it.RegShort);
+            if (it.RegWarnings != null)
+                foreach (string w in it.RegWarnings)
+                    sb.AppendLine("reg_warning=" + w);
         }
 
         private static string Hex(byte[] b, int n)

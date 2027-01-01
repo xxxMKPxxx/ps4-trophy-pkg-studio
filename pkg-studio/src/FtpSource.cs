@@ -165,6 +165,7 @@ namespace PkgStudio
             if (it.FilesLoaded && IsValidTrp(it.Trophy))
             {
                 it.TrophyError = null;
+                TrophyCheck.Analyze(it);
                 return;
             }
 
@@ -221,6 +222,86 @@ namespace PkgStudio
             it.TrophyError = null;
             Log.Write("奖杯文件取自 " + foundId + " (" + found.Length + "B)");
             log("已补齐 " + it.TitleId + " 的奖杯文件 (" + foundId + ")");
+
+            // 合集可能有多个 NPCOMMID：构建会走「无 TRP」，每个奖杯集都依赖主机
+            // /user/trophy/conf/<NPWR>/ 里的定义。FTP 能直接看到主机，顺手把缺的定义查出来，
+            // 在源头就提醒用户哪个作品还没在主机上启动过。
+            CheckHostTrophyDefs(it, root, foundId);
+            TrophyCheck.Analyze(it);
+            foreach (string w in it.RegWarnings)
+            {
+                Log.Write("奖杯注册提醒(FTP): " + w);
+                if (log != null && it.RegRisk >= 2) log("⚠ 奖杯注册提醒：" + w);
+            }
+        }
+
+        /// <summary>
+        /// 检查主机 /user/trophy/conf/<NPWR>/TROPHY.TRP 是否齐全。
+        /// 只对 ftp 上已有的 commid 做 SIZE 探测，不下载文件本体。
+        /// </summary>
+        private static void CheckHostTrophyDefs(GameItem it, string root, string foundId)
+        {
+            it.HostMissingTrophyDefs = new List<string>();
+            it.HostTrophyDefsChecked = false;
+            if (string.IsNullOrEmpty(root)) return;
+
+            int declared, malformed;
+            bool weird;
+            List<TrophyCheck.SetInfo> sets = TrophyCheck.ParseNpBind(it.Npbind, out declared,
+                out malformed, out weird);
+            List<string> ids = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (TrophyCheck.SetInfo s in sets)
+            {
+                string id = s.CommId ?? "";
+                if (id.Length == 0) continue;
+                if (!id.EndsWith("_00", StringComparison.OrdinalIgnoreCase)) id += "_00";
+                if (seen.Add(id)) ids.Add(id);
+            }
+            if (ids.Count == 0) return;
+
+            bool unknown = false;
+            foreach (string id in ids)
+            {
+                if (string.Equals(id, foundId, StringComparison.OrdinalIgnoreCase)) continue;
+                bool? exists = FtpFileExists(root + "user/trophy/conf/" + id + "/TROPHY.TRP");
+                if (exists == false) it.HostMissingTrophyDefs.Add(id);
+                else if (!exists.HasValue) unknown = true;
+            }
+            it.HostTrophyDefsChecked = !unknown && it.HostMissingTrophyDefs.Count == 0;
+            if (it.HostMissingTrophyDefs.Count > 0)
+                Log.Write("主机缺少奖杯定义: " + string.Join("、", it.HostMissingTrophyDefs.ToArray()));
+        }
+
+        /// <summary>用 SIZE 判断 FTP 文件是否存在：true 存在；false 明确不存在(550)；null 无法判断。</summary>
+        private static bool? FtpFileExists(string url)
+        {
+            try
+            {
+                FtpWebRequest req = (FtpWebRequest)WebRequest.Create(url);
+                req.Credentials = new NetworkCredential("anonymous", "anonymous@");
+                req.Method = WebRequestMethods.Ftp.GetFileSize;
+                req.UsePassive = true;
+                req.UseBinary = true;
+                req.KeepAlive = false;
+                req.Timeout = 8000;
+                req.ReadWriteTimeout = 8000;
+                using (FtpWebResponse resp = (FtpWebResponse)req.GetResponse())
+                    return resp.ContentLength > 0;
+            }
+            catch (WebException ex)
+            {
+                FtpWebResponse r = ex.Response as FtpWebResponse;
+                string msg = (ex.Message ?? "") + " " + (r != null ? r.StatusDescription : "");
+                if (msg.IndexOf("550") >= 0
+                    || (r != null && r.StatusCode == FtpStatusCode.ActionNotTakenFileUnavailable))
+                    return false;
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         /// <summary>

@@ -33,6 +33,19 @@ namespace PkgStudio
                     || it.Trophy[2] != 0x4D || it.Trophy[3] != 0x00))
                 throw new Exception("FTP 源缺少有效的 TROPHY.TRP，拒绝生成解锁包（请先让主机生成该游戏的奖杯定义）");
 
+            // 源头自检：哪些游戏会因为「不打包 TRP / 多奖杯集 / npbind 异常」而需要
+            // 主机先有奖杯定义，打包前就把风险写进日志和界面提示。
+            TrophyCheck.Analyze(it);
+            if (it.RegRisk > 0)
+            {
+                Log.Write("奖杯注册提醒(" + it.TitleId + "): 风险等级=" + it.RegRisk + " " + it.RegShort);
+                foreach (string w in it.RegWarnings)
+                {
+                    Log.Write("  奖杯注册提醒: " + w);
+                    log("⚠ 奖杯注册提醒：" + w);
+                }
+            }
+
             string zip = Path.Combine(templateDir, "CONTENTS.zip");
             if (!File.Exists(zip))
                 throw new Exception("模板缺失: " + zip);
@@ -140,17 +153,26 @@ namespace PkgStudio
                 //      force-trophy-trp 强制打包 TRP（对照实验用，危险）
                 int grps = CountTrophyGroupIcons(it.Trophy);
                 int npCommIds = CountNpCommIds(it.Npbind);
+                bool validTrp = TrophyCheck.IsValidTrp(it.Trophy);
                 bool markerNoTrp = File.Exists(Path.Combine(templateDir, "no-trophy-trp"));
                 bool markerForceTrp = File.Exists(Path.Combine(templateDir, "force-trophy-trp"));
                 bool skipTrp;
-                if (it.Trophy == null)
+                if (!validTrp)
                 {
                     // 包里根本没有 trophyNN.trp（如 PROTOTYPE BIOHAZARD 只有 01/02、
-                    // 或整包没带 TRP）。没有 TRP 可写时只能走 no-trophy-trp，
-                    // 靠主机 /user/trophy/conf/ 里已有的定义注册奖杯集。
+                    // 或整包没带 TRP），或者读到的文件不是有效 TRP。没有可用 TRP 时
+                    // 只能走 no-trophy-trp，靠主机 /user/trophy/conf/ 里已有的定义注册奖杯集。
                     skipTrp = true;
-                    log("包内没有 trophyNN.trp → 不打包 trophy00.trp，靠主机已有奖杯定义");
-                    Log.Write("包内没有 trophyNN.trp，自动 no-trophy-trp（需该游戏在本机启动过一次）");
+                    if (it.Trophy == null)
+                    {
+                        log("包内没有 trophyNN.trp → 不打包 trophy00.trp，靠主机已有奖杯定义");
+                        Log.Write("包内没有 trophyNN.trp，自动 no-trophy-trp（需该游戏在本机启动过一次）");
+                    }
+                    else
+                    {
+                        log("源包 trophyNN.trp 不是有效 TRP（magic 不符）→ 不打包 trophy00.trp，靠主机已有奖杯定义");
+                        Log.Write("源包 trophyNN.trp 无效，自动 no-trophy-trp（需该游戏在本机启动过一次）");
+                    }
                 }
                 else if (markerNoTrp)
                 {
@@ -534,7 +556,7 @@ namespace PkgStudio
         /// 注意：TROP_XX.ESFM 文件数≠组数（单组游戏也常有十几个 ESFM），不能用它判断。
         /// 解析失败（magic 不对 / 条目表读不下去）返回 -1，调用方按原样打包兜底。
         /// </summary>
-        private static int CountTrophyGroupIcons(byte[] trp)
+        internal static int CountTrophyGroupIcons(byte[] trp)
         {
             if (trp == null || trp.Length < 0xA0)
                 return -1;
