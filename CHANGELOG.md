@@ -4,6 +4,12 @@
 
 ## [未发布]
 
+### 变更：一键解锁完成后重新读取奖杯状态并显示白金是否解锁
+- 解锁器（unlocker-app）：新增 `refresh_after_auto()`——自动解锁全部跑完（或被 L1+○ 停止）后
+  立即 `api_refresh()` 逐杯重读 `sceNpTrophyGetTrophyInfo` 的 IsUnlocked，并检查 0 号白金杯；
+  日志记录 `refresh after auto: platinum unlocked=…`。
+- 完成面板新增一行：白金杯已解锁（绿）/ 白金杯未解锁（黄，提示可能还有其它奖杯未解，X 返回列表查看）。
+
 ### 变更：「发送到 PS4」发送右侧输出文件列表里选中的 1 个或多个 PKG
 - 右侧「输出文件」列表开启多选（Ctrl/Shift），点「发送到 PS4」按选中项依次发送；
   未选中时提示先选中；文件已不存在时提示并中止。

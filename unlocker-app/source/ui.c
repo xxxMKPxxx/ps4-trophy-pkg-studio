@@ -65,6 +65,8 @@ static int s_plan_len;
 static int s_plan_pos;
 static uint64_t s_wait_until;     /* 绝对时间，0 = 不用等 */
 static int s_ok, s_skip, s_fail;
+static int s_had_plat;            /* 一键解锁开始时 0 号是否白金杯 */
+static int s_plat_ok;             /* 完成后重读奖杯状态：1 白金已解锁, 2 白金未解锁, 0 不适用 */
 static uint64_t s_toast_until;
 static uint64_t s_l1_until;       /* L1 松开后的组合键宽容窗口 */
 static char s_toast[192];
@@ -272,9 +274,17 @@ static void draw_done_panel(void)
 
     snprintf(buf, sizeof(buf), "成功解锁 %d 个，跳过已解锁 %d 个，失败 %d 个",
              s_ok, s_skip, s_fail);
-    text(s_font_small, LIST_X, y + 110, SAFE_TEXT_W, buf, TEXT);
+    text(s_font_small, LIST_X, y + 100, SAFE_TEXT_W, buf, TEXT);
 
-    text(s_font_small, LIST_X, y + 180, SAFE_TEXT_W, "X 返回列表    关闭应用请按 PS 键", TEXT_DIM);
+    /* 完成后已重读奖杯状态，这里直接显示白金有没有到手 */
+    if (s_plat_ok == 1)
+        text(s_font_small, LIST_X, y + 145, SAFE_TEXT_W,
+             "白金杯：已解锁（已重新读取奖杯状态确认）", GREEN);
+    else if (s_plat_ok == 2)
+        text(s_font_small, LIST_X, y + 145, SAFE_TEXT_W,
+             "白金杯：未解锁（可能还有其它奖杯未解，X 返回列表查看）", YELLOW);
+
+    text(s_font_small, LIST_X, y + 200, SAFE_TEXT_W, "X 返回列表    关闭应用请按 PS 键", TEXT_DIM);
 }
 
 static void draw_toast(void)
@@ -350,6 +360,8 @@ static void build_plan(void)
        所以两种模式都直接不排它（也不去调 UnlockTrophy，免得白报 0x8055160d）。
        等级读不到（0）按普通奖杯处理：隐藏奖杯解锁前通常读不到等级，而隐藏奖杯不可能是白金 */
     int plat0 = (api_get_grade(0) == 1);
+    s_had_plat = plat0;
+    s_plat_ok = 0;
 
     if (n > 0) {
         for (int i = 0; i < n && s_plan_len < 512; i++) {
@@ -370,6 +382,23 @@ static void build_plan(void)
         }
         s_plan_len = j;
     }
+}
+
+/* 一键解锁结束（完成或被停止）后重新读一次主机奖杯状态：
+   api_refresh 逐杯重新调 sceNpTrophyGetTrophyInfo，拿到最新 IsUnlocked。
+   0 号是白金时据此判断它到底解锁没有（系统全部解锁后会自动补发）。 */
+static void refresh_after_auto(void)
+{
+    char pn[128];
+    int pu = 0;
+
+    api_refresh();
+    s_plat_ok = 0;
+    if (!s_had_plat)
+        return;
+    if (api_get(0, pn, sizeof(pn), &pu) == 0)
+        s_plat_ok = pu ? 1 : 2;
+    log_line("refresh after auto: platinum unlocked=%d (grade0=%d)", pu, api_get_grade(0));
 }
 
 static void auto_tick(void)
@@ -421,8 +450,9 @@ static void auto_tick(void)
         return;
     }
 
-    s_mode = 2;
     log_line("auto done ok=%d skip=%d fail=%d", s_ok, s_skip, s_fail);
+    refresh_after_auto();
+    s_mode = 2;
 }
 
 /* ---------------- 主循环 ---------------- */
@@ -489,8 +519,9 @@ void ui_run(void)
                         s_mode = 1;
                         log_line("auto start plan=%d", s_plan_len);
                     } else if (s_mode == 1) {
-                        s_mode = 2;
                         log_line("auto stopped pos=%d ok=%d", s_plan_pos, s_ok);
+                        refresh_after_auto();
+                        s_mode = 2;
                     } else {
                         s_mode = 0;
                     }
