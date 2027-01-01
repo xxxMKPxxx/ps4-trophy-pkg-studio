@@ -196,12 +196,31 @@ namespace PkgStudio
                 }
                 else if (grps > 0 && !markerForceTrp)
                 {
-                    skipTrp = true;
-                    log("检测到 " + grps + " 个 DLC 奖杯组（多组奖杯集）→ 自动不打包 trophy00.trp");
-                    log("解锁器将注册到主机上已有的奖杯集（需该游戏在本机启动过一次）");
-                    Log.Write("多组保护：TRP 含 " + grps + " 个 DLC 奖杯组（GRxxx.PNG），自动 no-trophy-trp。"
-                        + "多组游戏带 TRP 出包可能导致主机奖杯库出现空记录（NP-32339-0 全局报错，情热传说事件）。"
-                        + "如需强制打包，template 放 force-trophy-trp 标记。");
+                    // 主机确认缺该奖杯集的定义，或 npbind 是刚修复 / 生成的（主机上多半没有定义）：
+                    // 不打包 TRP 就必然注册失败（0x80551626，conf 里没有这个奖杯集）。
+                    // 此时改为打包 TRP：安装解锁包时由系统用包内 TRP 生成奖杯定义，注册即可成功。
+                    // 情热传说风险（注册中断留空记录 → NP-32339-0）仍存在，但「没有定义」是必败，
+                    // 且此时 npbind 与 TRP 同属一个奖杯集（npbind 是修复值或主机缺定义已确认）。
+                    bool hostMissing = it.HostMissingTrophyDefs != null
+                        && it.HostMissingTrophyDefs.Count > 0;
+                    if (npCommIds == 1 && (hostMissing || it.NpbindRepaired))
+                    {
+                        skipTrp = false;
+                        log("检测到 " + grps + " 个 DLC 奖杯组，但主机没有该奖杯集的定义"
+                            + (hostMissing ? "（FTP 确认缺 " + string.Join("、", it.HostMissingTrophyDefs.ToArray()) + "）" : "（npbind 为修复/生成值）")
+                            + "→ 打包 trophy00.trp，安装时生成定义");
+                        Log.Write("多组 + 主机缺定义: npbind 单 commid 且主机 conf 缺定义（或 npbind 已修复），"
+                            + "改为打包 TRP（" + grps + " 个 DLC 组）——不打包会因无定义注册失败 0x80551626");
+                    }
+                    else
+                    {
+                        skipTrp = true;
+                        log("检测到 " + grps + " 个 DLC 奖杯组（多组奖杯集）→ 自动不打包 trophy00.trp");
+                        log("解锁器将注册到主机上已有的奖杯集（需该游戏在本机启动过一次）");
+                        Log.Write("多组保护：TRP 含 " + grps + " 个 DLC 奖杯组（GRxxx.PNG），自动 no-trophy-trp。"
+                            + "多组游戏带 TRP 出包可能导致主机奖杯库出现空记录（NP-32339-0 全局报错，情热传说事件）。"
+                            + "如需强制打包，template 放 force-trophy-trp 标记。");
+                    }
                 }
                 else
                 {
