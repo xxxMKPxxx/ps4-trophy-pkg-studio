@@ -12,6 +12,8 @@ namespace PkgStudio
     {
         private DataGridView grid;
         private ListView outputs;
+        // 右侧「输出文件」列表里每个 pkg 对应的游戏项（AdvancedForm 生成的可能没有，发送时按 null 处理）
+        private readonly Dictionary<string, GameItem> outputItems = new Dictionary<string, GameItem>();
         private TextBox txtHost;
         private TextBox txtPort;
         private TextBox txtSearch;
@@ -222,6 +224,7 @@ namespace PkgStudio
             outputs.Dock = DockStyle.Fill;
             outputs.View = View.Details;
             outputs.FullRowSelect = true;
+            outputs.MultiSelect = true;
             outputs.GridLines = false;
             outputs.Columns.Add("文件", 300);
             outputs.Columns.Add("大小", 80, HorizontalAlignment.Right);
@@ -229,7 +232,7 @@ namespace PkgStudio
             outputs.DoubleClick += delegate { OpenSelectedOutput(); };
 
             Label lblRight = new Label();
-            lblRight.Text = "  输出文件（双击打开所在文件夹）";
+            lblRight.Text = "  输出文件（双击打开所在文件夹；Ctrl/Shift 可多选后点「发送到 PS4」）";
             lblRight.Dock = DockStyle.Top;
             lblRight.Height = 26;
             lblRight.TextAlign = ContentAlignment.MiddleLeft;
@@ -391,7 +394,7 @@ namespace PkgStudio
             btnSendPs4 = MakeButton("发送到 PS4");
             btnSendPs4.Margin = new Padding(0, 4, 8, 0);
             btnSendPs4.Click += OnSendPs4Click;
-            tips.SetToolTip(btnSendPs4, "把刚生成的 PKG 发送到 PS4 安装（同一条局域网 HTTP 通道）");
+            tips.SetToolTip(btnSendPs4, "把右侧「输出文件」里选中的 1 个或多个 PKG 依次发送到 PS4 安装（未选中时提示先选中）");
 
             btnBuild = MakeButton("生成 PKG", true);
             btnBuild.Click += OnBuildClick;
@@ -1101,7 +1104,7 @@ namespace PkgStudio
                     string pkg = await Task.Run(() => PkgBuilder.Build(cur, tpl, od, wr,
                         delegate (string s) { }));
 
-                    AddOutput(pkg);
+                    AddOutput(pkg, cur);
                     lastBuiltPkg = pkg;
                     lastBuiltItem = cur;
                     built.Add(new KeyValuePair<string, GameItem>(pkg, cur));
@@ -1135,15 +1138,28 @@ namespace PkgStudio
 
         private async void OnSendPs4Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrEmpty(lastBuiltPkg) || !File.Exists(lastBuiltPkg))
+            List<KeyValuePair<string, GameItem>> sel = new List<KeyValuePair<string, GameItem>>();
+            foreach (ListViewItem lvi in outputs.SelectedItems)
             {
-                MessageBox.Show("还没有生成过 PKG，先生成一个再发。", "发送到 PS4 安装",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                string p = lvi.Tag as string;
+                if (string.IsNullOrEmpty(p)) continue;
+                if (!File.Exists(p))
+                {
+                    MessageBox.Show("文件不存在了：\r\n" + p, "发送到 PS4 安装",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                GameItem gi;
+                outputItems.TryGetValue(p, out gi);
+                sel.Add(new KeyValuePair<string, GameItem>(p, gi));
+            }
+            if (sel.Count == 0)
+            {
+                MessageBox.Show("请先在右侧「输出文件」列表里选中要发送的 PKG（按住 Ctrl 或 Shift 可多选）。",
+                    "发送到 PS4 安装", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            List<KeyValuePair<string, GameItem>> one = new List<KeyValuePair<string, GameItem>>();
-            one.Add(new KeyValuePair<string, GameItem>(lastBuiltPkg, lastBuiltItem));
-            await SendPkgsAsync(one);
+            await SendPkgsAsync(sel);
         }
 
         private async Task SendPkgsAsync(List<KeyValuePair<string, GameItem>> pkgs)
@@ -1191,11 +1207,22 @@ namespace PkgStudio
 
         private void AddOutput(string path)
         {
+            AddOutput(path, null);
+        }
+
+        private void AddOutput(string path, GameItem item)
+        {
+            if (item != null) outputItems[path] = item;
             FileInfo fi = new FileInfo(path);
             ListViewItem lvi = new ListViewItem(fi.Name);
             lvi.SubItems.Add((fi.Length / 1024.0 / 1024.0).ToString("0.0") + " MB");
             lvi.SubItems.Add(fi.CreationTime.ToString("HH:mm:ss"));
             lvi.Tag = path;
+            for (int k = outputs.Items.Count - 1; k >= 0; k--)
+            {
+                if (string.Equals(outputs.Items[k].Tag as string, path, StringComparison.OrdinalIgnoreCase))
+                    outputs.Items.RemoveAt(k);
+            }
             outputs.Items.Insert(0, lvi);
         }
 

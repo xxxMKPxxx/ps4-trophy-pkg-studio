@@ -17,7 +17,8 @@
 - 输出目录默认是 **exe 同目录下的 `PKG` 文件夹**（启动即建好），可点「浏览..」改；
   模板固定用 exe 同目录的 `template/`，不提供手动修改，换目录/换机器都不会失效
 - **发送到 PS4 安装**（移植自 [Loopayeh/pkg-sender](https://github.com/Loopayeh/pkg-sender) 的 PS4 安装路径）：
-  勾选「打包后发送到 PS4 安装」或点「发送到 PS4」把刚生成的 PKG 直接发给主机装，不用 U 盘/FTP。
+  勾选「打包后发送到 PS4 安装」（本次生成的依次全发），或先在右侧「输出文件」里选中 1 个或多个 PKG
+  （Ctrl/Shift 多选）再点「发送到 PS4」，直接发给主机装，不用 U 盘/FTP。
   全程局域网 HTTP：电脑端起文件服务（默认 9898，`/pkg` 支持 Range、`/json/pkg.json` 清单 + `/pkg/pkg.pN` 分片），
   主机需开着 **Remote Package Installer**（端口 12800，走 `POST /api/install`）或 **GoldHEN Payload Server**
   （9090/9021/9020，自动注入内嵌 `ps4_dpi_payload.bin` 后由主机回连取安装信息）。电脑 IP 自动选与 PS4 同网段的网卡；

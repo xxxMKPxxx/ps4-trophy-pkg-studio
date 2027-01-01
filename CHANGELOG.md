@@ -4,6 +4,13 @@
 
 ## [未发布]
 
+### 变更：「发送到 PS4」发送右侧输出文件列表里选中的 1 个或多个 PKG
+- 右侧「输出文件」列表开启多选（Ctrl/Shift），点「发送到 PS4」按选中项依次发送；
+  未选中时提示先选中；文件已不存在时提示并中止。
+- 每个输出项记录对应的 GameItem（用于标题/图标/CATEGORY），同路径重复生成自动去重；
+  AdvancedForm 产生的输出无 GameItem 时按 null 处理。
+- 输入输出文件的 CONTENT_ID 仍从 PKG 头 0x40 读（不受项来源影响）。
+
 ### 修复：发送到 PS4 报「已安装相同应用」→ 发送失败（BGFT 2289）
 - 现象：GoldHEN 路径注入成功、清单也发出了，但主机通知里安装失败；klog：
   `[BGFT] ERROR: [2289] SCE_BGFT_ERROR_SAME_APPLICATION_ALREADY_INSTALLED`
