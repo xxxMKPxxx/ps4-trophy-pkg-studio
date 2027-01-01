@@ -401,6 +401,14 @@ namespace PkgStudio
             }
         }
 
+        private static byte[] HexBytes(string s)
+        {
+            byte[] b = new byte[s.Length / 2];
+            for (int i = 0; i < b.Length; i++)
+                b[i] = Convert.ToByte(s.Substring(i * 2, 2), 16);
+            return b;
+        }
+
         private static int ReadInt32BigEndian(byte[] d, int off)
         {
             return (d[off] << 24) | (d[off + 1] << 16) | (d[off + 2] << 8) | d[off + 3];
