@@ -82,6 +82,15 @@ namespace PkgStudio
             return list;
         }
 
+        internal static bool IsAllZero(byte[] d)
+        {
+            if (d == null) return false;
+            if (d.Length == 0) return false;
+            for (int i = 0; i < d.Length; i++)
+                if (d[i] != 0) return false;
+            return true;
+        }
+
         internal static bool IsValidTrp(byte[] t)
         {
             return t != null && t.Length >= 0xA0
@@ -117,9 +126,20 @@ namespace PkgStudio
             if (nSet == 0)
             {
                 risk = Math.Max(risk, 2);
-                notes.Add("npbind.dat 里解析不出任何 NPCOMMID（共 " + (it.Npbind == null ? 0 : it.Npbind.Length)
-                    + " 字节）。解锁器只能盲目尝试 service label，很可能 RegisterContext 失败、无法注册奖杯。");
-                shortText = "npbind异常，可能注册失败";
+                if (IsAllZero(it.Npbind))
+                {
+                    notes.Add("npbind.dat 全为 0（" + it.Npbind.Length + " 字节，被改版/整合包清空或未写入有效数据）："
+                        + "里面没有 NPCOMMID 与 service label，解锁器会注册出 CUSAxxxxx_00 这类非法奖杯集并导致无法注册奖杯。"
+                        + "解决：主列表右键该游戏 →「修复 npbind…」，换上一份含 NPWRxxxxx_yy 的正确 npbind.dat 再打包。");
+                    shortText = "npbind全0，需修复";
+                }
+                else
+                {
+                    notes.Add("npbind.dat 里解析不出任何 NPCOMMID（共 " + (it.Npbind == null ? 0 : it.Npbind.Length)
+                        + " 字节）。解锁器只能盲目尝试 service label，很可能 RegisterContext 失败、无法注册奖杯。"
+                        + "解决：主列表右键该游戏 →「修复 npbind…」，换上一份含 NPWRxxxxx_yy 的正确 npbind.dat 再打包。");
+                    shortText = "npbind异常，可能注册失败";
+                }
             }
             else
             {
@@ -220,6 +240,14 @@ namespace PkgStudio
                     + "。对应作品从未在主机上启动过，打出的解锁包无法注册这些奖杯集；"
                     + "请先在 PS4 上启动这些作品一次再重新打包。");
                 shortText = "主机缺定义：" + it.HostMissingTrophyDefs[0];
+            }
+
+            if (it.NpbindRepaired && sets.Count > 0)
+            {
+                notes.Add("已手工修复 npbind：换用「"
+                    + (string.IsNullOrEmpty(it.NpbindRepairSource) ? "外部文件" : it.NpbindRepairSource)
+                    + "」里的 " + sets[0].CommId + "（label " + sets[0].Label + "）；原 npbind 的问题已解决，"
+                    + "打包时会写入替换后的 npbind。");
             }
 
             it.RegRisk = risk;

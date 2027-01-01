@@ -159,6 +159,9 @@ namespace PkgStudio
             ToolStripMenuItem miOrder = new ToolStripMenuItem("解锁顺序表（编辑，打包时写入 pkg）");
             miOrder.Click += OnEditOrder;
             menu.Items.Add(miOrder);
+            ToolStripMenuItem miFixNpbind = new ToolStripMenuItem("修复 npbind（换用正确的 npbind.dat）…");
+            miFixNpbind.Click += OnFixNpbind;
+            menu.Items.Add(miFixNpbind);
             grid.ContextMenuStrip = menu;
 
             grid.CellMouseDown += OnGridRightClick;
@@ -555,6 +558,143 @@ namespace PkgStudio
                 Status("已打开现有顺序表（打 PKG 时会用这个文件）");
         }
 
+        // ---------------- 修复 npbind ----------------
+
+        /// <summary>
+        /// 坏 npbind（全 0 / 解析不出 NPCOMMID）会注册出 CUSAxxxxx_00 这类非法奖杯集。
+        /// 这里选一份正确的 npbind.dat（或含正确 npbind 的 .pkg）替换进 GameItem，
+        /// 重新自检后正常打包。源目录 / exe 目录 / 输出目录有唯一可用候选时直接确认即可。
+        /// </summary>
+        private void OnFixNpbind(object sender, EventArgs e)
+        {
+            if (grid.SelectedRows.Count == 0)
+            {
+                Status("先选中一个游戏");
+                return;
+            }
+            GameItem it = grid.SelectedRows[0].Tag as GameItem;
+            if (it == null || it.Kind != GameKind.Game)
+            {
+                Status("只有游戏本体需要修复 npbind");
+                return;
+            }
+
+            string now = DescribeNpbind(it.Npbind);
+            List<string> cands = NpbindFix.FindCandidates(it, ResolveOutDir(txtOut.Text));
+            string chosen = null;
+
+            if (cands.Count == 1)
+            {
+                string cdesc, cerr;
+                byte[] cdata = null;
+                try { cdata = File.ReadAllBytes(cands[0]); } catch { }
+                if (cdata != null && NpbindFix.Validate(cdata, out cdesc, out cerr))
+                {
+                    DialogResult r = MessageBox.Show(
+                        (it.Title ?? "") + " 当前的 npbind：" + now + "\r\n\r\n"
+                        + "在附近找到一份可用的 npbind.dat：\r\n" + cands[0] + "\r\n" + cdesc + "\r\n\r\n"
+                        + "用它替换这个游戏的 npbind 吗？（打包时会使用替换后的 npbind）",
+                        "修复 npbind", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    if (r == DialogResult.Yes) chosen = cands[0];
+                }
+            }
+
+            if (chosen == null)
+            {
+                using (OpenFileDialog dlg = new OpenFileDialog())
+                {
+                    dlg.Title = "选择正确的 npbind.dat（也可以选一个含正确 npbind 的 .pkg）";
+                    dlg.Filter = "npbind 数据 (*.dat;*.bin)|*.dat;*.bin|PS4 PKG (*.pkg)|*.pkg|所有文件 (*.*)|*.*";
+                    if (cands.Count > 0)
+                        dlg.InitialDirectory = Path.GetDirectoryName(cands[0]);
+                    else
+                    {
+                        try
+                        {
+                            if (!string.IsNullOrEmpty(it.Origin) && File.Exists(it.Origin))
+                                dlg.InitialDirectory = Path.GetDirectoryName(it.Origin);
+                        }
+                        catch { }
+                    }
+                    if (dlg.ShowDialog(this) != DialogResult.OK)
+                        return;
+                    chosen = dlg.FileName;
+                }
+            }
+
+            byte[] nb;
+            string sourceName = chosen;
+            if (chosen.EndsWith(".pkg", StringComparison.OrdinalIgnoreCase))
+            {
+                GameItem other = new GameItem { Origin = chosen, Source = "PKG" };
+                bool ok = false;
+                try { ok = PkgFast.Fill(other); }
+                catch (Exception ex) { Log.Write("修复 npbind 读包失败: " + ex.Message); }
+                if (!ok || other.Npbind == null)
+                {
+                    MessageBox.Show("从这个 PKG 里读不到 npbind.dat。", "修复 npbind",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                nb = other.Npbind;
+                sourceName = Path.GetFileName(chosen) + " [" + other.TitleId + "]";
+            }
+            else
+            {
+                try { nb = File.ReadAllBytes(chosen); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("读取文件失败：" + ex.Message, "修复 npbind",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+
+            string desc, error;
+            if (!NpbindFix.Validate(nb, out desc, out error))
+            {
+                MessageBox.Show(error, "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (!NpbindFix.Apply(it, nb, sourceName, out error))
+            {
+                MessageBox.Show(error ?? "修复失败", "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            foreach (DataGridViewRow row in grid.Rows)
+            {
+                if (ReferenceEquals(row.Tag, it)) { UpdateRow(row.Index, it); break; }
+            }
+
+            Status("已修复 npbind：" + it.TitleId + " → " + desc
+                + (it.RegRisk > 0 ? "（仍有提醒：" + it.RegShort + "）" : "（注册风险已解除）"));
+
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("已把 " + (it.Title ?? it.TitleId) + " 的 npbind 换成：" + desc);
+            sb.AppendLine("来源：" + sourceName);
+            sb.AppendLine();
+            if (it.RegRisk > 0 && !string.IsNullOrEmpty(it.RegDetail))
+            {
+                sb.AppendLine("该游戏还有其它注册提醒（悬停状态列可看）：");
+                sb.AppendLine(it.RegDetail);
+            }
+            else
+            {
+                sb.AppendLine("注册风险已解除，可以正常打包。");
+            }
+            MessageBox.Show(sb.ToString(), "修复 npbind", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private static string DescribeNpbind(byte[] d)
+        {
+            if (d == null) return "没有读到";
+            string desc, err;
+            if (NpbindFix.Validate(d, out desc, out err)) return desc;
+            if (TrophyCheck.IsAllZero(d)) return "全为 0（" + d.Length + " 字节，需修复）";
+            return "解析不出 NPCOMMID（" + d.Length + " 字节，需修复）";
+        }
+
         private static void OpenInNotepad(string file)
         {
             try
@@ -851,6 +991,7 @@ namespace PkgStudio
             sb.AppendLine("以下游戏打包后可能出现「无法注册奖杯 / RegisterContext 失败」，请先看提醒：");
             sb.AppendLine();
             int n = 0;
+            bool hasBadNpbind = false;
             foreach (GameItem it in risky)
             {
                 if (n >= 6)
@@ -863,9 +1004,15 @@ namespace PkgStudio
                 string firstLine = detail.Replace("· ", "").Replace("\r\n", "\n").Split('\n')[0];
                 if (firstLine.Length > 0)
                     sb.AppendLine("  " + (firstLine.Length > 160 ? firstLine.Substring(0, 160) + "…" : firstLine));
+                if (it.RegShort != null && (it.RegShort.StartsWith("npbind", StringComparison.OrdinalIgnoreCase)
+                    || it.RegShort.StartsWith("label", StringComparison.OrdinalIgnoreCase)))
+                    hasBadNpbind = true;
                 n++;
             }
             sb.AppendLine();
+            if (hasBadNpbind)
+                sb.AppendLine("npbind 异常（如「npbind全0，需修复」）的：在主列表右键该游戏 →「修复 npbind…」，"
+                    + "选一份正确的 npbind.dat（或含正确 npbind 的 .pkg）替换后再打包。");
             sb.AppendLine("多数情况：先在 PS4 上启动一次对应游戏（合集需各作都启动过），让系统生成奖杯定义，再打包/安装即可。");
             sb.AppendLine("完整说明见主列表「状态」列悬停提示，以及 pkgstudio.log。");
             MessageBox.Show(sb.ToString(), "奖杯注册提醒", MessageBoxButtons.OK, MessageBoxIcon.Warning);

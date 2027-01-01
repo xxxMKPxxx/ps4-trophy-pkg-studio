@@ -20,10 +20,11 @@ namespace PkgStudio
                 Probe(args[2], args[3]);
                 return;
             }
-            // 诊断模式：PkgStudio.exe --probe-local <分块包首卷> <结果文件> [密码]
+            // 诊断模式：PkgStudio.exe --probe-local <分块包首卷> <结果文件> [密码] [npbind修复文件]
             if (args.Length >= 4 && args[1] == "--probe-local")
             {
-                ProbeLocal(args[2], args[3], args.Length >= 5 ? args[4] : "");
+                ProbeLocal(args[2], args[3], args.Length >= 5 ? args[4] : "",
+                    args.Length >= 6 ? args[5] : "");
                 return;
             }
             // 诊断模式：PkgStudio.exe --probe-remote <直链> <结果文件> [Cookie] [密码]
@@ -79,6 +80,7 @@ namespace PkgStudio
                 sb.AppendLine("nptitle_head=" + Hex(it.Nptitle, 8));
                 sb.AppendLine("npbind_head=" + Hex(it.Npbind, 8));
                 sb.AppendLine("trophy_head=" + Hex(it.Trophy, 8));
+                sb.AppendLine("npbind_zero=" + NpbindFix.IsAllZero(it.Npbind));
                 sb.AppendLine("reg_risk=" + it.RegRisk);
                 sb.AppendLine("reg_short=" + it.RegShort);
                 if (it.RegWarnings != null)
@@ -92,7 +94,7 @@ namespace PkgStudio
             try { File.WriteAllText(outFile, sb.ToString(), Encoding.UTF8); } catch { }
         }
 
-        private static void ProbeLocal(string firstVolume, string outFile, string password)
+        private static void ProbeLocal(string firstVolume, string outFile, string password, string npbindFile)
         {
             StringBuilder sb = new StringBuilder();
             Stopwatch watch = Stopwatch.StartNew();
@@ -104,6 +106,18 @@ namespace PkgStudio
                     delegate (string m) { sb.AppendLine("log\t" + m); },
                     delegate (long n) { consumed += n; },
                     null);
+                if (!string.IsNullOrEmpty(npbindFile))
+                {
+                    string ferr;
+                    try
+                    {
+                        if (NpbindFix.Apply(it, File.ReadAllBytes(npbindFile), npbindFile, out ferr))
+                            sb.AppendLine("npbind_fixed=ok");
+                        else
+                            sb.AppendLine("npbind_fixed_error=" + ferr);
+                    }
+                    catch (Exception fex) { sb.AppendLine("npbind_fixed_error=" + fex.Message); }
+                }
                 AppendItem(sb, it);
                 sb.AppendLine("consumed_bytes=" + consumed);
                 sb.AppendLine("elapsed_ms=" + watch.ElapsedMilliseconds);
@@ -154,6 +168,8 @@ namespace PkgStudio
             sb.AppendLine("trophy=" + (it.Trophy == null ? "null" : it.Trophy.Length.ToString()));
             sb.AppendLine("trophies=" + (it.Trophies == null ? 0 : it.Trophies.Count));
             sb.AppendLine("trophy_head=" + Hex(it.Trophy, 8));
+            sb.AppendLine("npbind_zero=" + NpbindFix.IsAllZero(it.Npbind));
+            sb.AppendLine("npbind_repaired=" + it.NpbindRepaired);
             sb.AppendLine("reg_risk=" + it.RegRisk);
             sb.AppendLine("reg_short=" + it.RegShort);
             if (it.RegWarnings != null)

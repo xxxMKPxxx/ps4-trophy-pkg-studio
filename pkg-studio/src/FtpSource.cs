@@ -170,7 +170,9 @@ namespace PkgStudio
             }
 
             it.Nptitle = Download(url + "nptitle.dat");
-            it.Npbind = Download(url + "npbind.dat");
+            // 已经通过右键「修复 npbind」换过正确的 npbind 时不要再被远端的（可能是全 0 的）覆盖
+            if (!it.NpbindRepaired)
+                it.Npbind = Download(url + "npbind.dat");
 
             Log.Write("补齐 " + it.TitleId + ": nptitle=" + (it.Nptitle == null ? "无" : it.Nptitle.Length + "B")
                 + " npbind=" + (it.Npbind == null ? "无" : it.Npbind.Length + "B"));

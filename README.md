@@ -33,6 +33,12 @@
   导入后弹窗汇总，提取/打包日志也会输出 `⚠ 奖杯注册提醒`。FTP 源还会核对主机
   `/user/trophy/conf/<NPWR>/TROPHY.TRP` 是否齐全；这类情况一般先在 PS4 上启动一次对应游戏
   （合集需各作都启动过）再打包即可
+- **修复 npbind（主列表右键）**：有些改版/整合包会把 `npbind.dat` 清成全 0（状态列显示
+  `npbind全0，需修复`），解锁器会注册出 `CUSAxxxxx_00` 这类非法奖杯集。右键该游戏 →
+  「修复 npbind…」，选一份含 `NPWRxxxxx_yy` 的正确 `npbind.dat`（或直接选含正确 npbind 的
+  `.pkg`），程序校验后替换并重跑自检；打包即用替换后的 npbind 写 `sce_sys/npbind.dat` 与
+  `/app0/games.csv`（多奖杯集判断同步按新值重算）。源目录 / exe 目录 / 输出目录有唯一可用
+  `*npbind*.dat` 时会直接提示确认
 - 顺序表文件按 `trophy_order_<TITLE_ID>.csv` 命名放在输出目录即随包打入
 - **高级模式**（顶栏按钮）：移植自 Trophy Unlocker Pro 的「网盘批量提取」，并扩展本地分块按需读取：
   - **网盘批量提取**：每行一条直链或整段 cURL 命令（多行 `\` / `^` 续行自动拼回一行，
@@ -46,7 +52,7 @@
     `.part1.rar` / `.r00` / `.pkg.001` / `.part1` 等同系列分卷；分块 PKG 走虚拟拼接流随机读，
     压缩包用内置 `native/7za.exe`、`native/UnRAR.exe` 列目录后流式输出，只消费「头部 + 条目表 + 命中条目」
     并立刻终止解压，不整体解压、不落地完整 PKG，读齐即调用 `PkgBuilder` 出包
-  - 诊断入口：`--probe-local <分块包首卷> <结果文件> [密码]`、`--probe-remote <直链> <结果文件> [Cookie] [密码]`
+  - 诊断入口：`--probe-local <分块包首卷> <结果文件> [密码] [npbind修复文件]`、`--probe-remote <直链> <结果文件> [Cookie] [密码]`
 
 构建：`.github/workflows/studio.yml` 在 `windows-latest` 上编译，并把上游
 `TrophyUnlocker/Resources` 的 `.gp4` 工程、`orbis-pub-cmd.exe`、`CONTENTS.zip`

@@ -4,6 +4,25 @@
 
 ## [未发布]
 
+### 新功能：npbind 全 0 / 异常时的修复入口（右键「修复 npbind…」）
+- 有些改版 / 整合包会把 `sce_sys/npbind.dat` 清成全 0（典型如 `CUSA28183` 审判之逝），
+  解锁器读不到 NPCOMMID 与 service label，只能盲猜，最终注册出 `CUSAxxxxx_00` 这类非法奖杯集、
+  无法注册奖杯。自检现在会把这种包标成 `npbind全0，需修复`，并在说明里写清原因。
+- 主列表右键新增「修复 npbind（换用正确的 npbind.dat）…」：
+  - 自动在源文件目录、exe 目录、输出目录寻找可用的 `*npbind*.dat`，只有一个时报出它解析到的
+    `NPWRxxxxx_yy（label N）` 并确认即可替换；没有或多个则弹出文件选择框；
+  - 也可以直接选一个**含正确 npbind 的 .pkg**，程序从该包里读出 npbind；
+  - 替换前严格校验：必须能解析出 NPWRxxxxx_yy、service label 是数字、结构无异常；
+  - 替换后立即重跑注册风险自检并刷新列表状态 / 悬停说明，日志写明来源。
+- 修复只改内存里的 npbind；打包时 `PkgBuilder` 直接使用替换后的 npbind 写 `sce_sys/npbind.dat`
+  与 `/app0/games.csv`（多奖杯集判断、CountNpCommIds 也同步重算）。FTP 源补齐时不会再把已修复的 npbind 覆盖回远端值。
+- 诊断入口 `--probe-local <首卷> <结果文件> [密码] [npbind修复文件]` 可验证修复流程，
+  输出新增 `npbind_zero=` / `npbind_repaired=` / `npbind_fixed=`。
+- 实测（`X:\PS4\审判之逝` 12 卷 RAR，内包 43.21 GB）：
+  修复前 `npbind_zero=True / reg_risk=2 / npbind全0，需修复`；
+  用 `npbind_CUSA28183_NPWR20023.dat`（NPWR20023_00，label 0）修复后 `npbind_repaired=True`，
+  风险降到其余提醒（多 DLC 组，需先启动游戏）。
+
 ### 新功能：打包源头检测「奖杯无法注册」风险并提醒
 - 在导入 PKG、本地分块/压缩包提取、网盘直取、FTP 补齐与打包前统一做自检（新增 `TrophyCheck.cs`），
   把「打出来的包可能注册不上奖杯」的常见原因提前标出来：

@@ -39,6 +39,11 @@ namespace PkgStudio
         public string RegDetail;     // 完整说明（多行，悬停/弹窗/日志用）
         public System.Collections.Generic.List<string> RegWarnings = new System.Collections.Generic.List<string>();
 
+        // 通过主列表右键「修复 npbind…」把坏/全 0 的 npbind 换成了外部正确的 npbind.dat。
+        // 打包时直接用替换后的 it.Npbind；FTP 补齐也据此避免把修复冲掉。
+        public bool NpbindRepaired;
+        public string NpbindRepairSource;
+
         // FTP 源专用：主机 /user/trophy/conf/<NPWR>/TROPHY.TRP 的检查结果
         public bool HostTrophyDefsChecked;
         public System.Collections.Generic.List<string> HostMissingTrophyDefs = new System.Collections.Generic.List<string>();
