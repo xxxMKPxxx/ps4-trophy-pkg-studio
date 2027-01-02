@@ -585,8 +585,11 @@ namespace PkgStudio
 
             using (Sqlite3 db = new Sqlite3(localDb, true))
             {
+                // 只列 status=0 的正常奖杯集：status=1 是系统删除/同步留下的墓碑空壳
+                // （典型如 CUSA28183_00-00，trophy_num 为 NULL、无 conf、会被服务反复补回），
+                // PS4 官方奖杯界面同样不显示它们。
                 var t = db.Query("SELECT trophy_title_id, title, IFNULL(time_last_unlocked,''), IFNULL(time_last_synced,'') " +
-                                 "FROM tbl_trophy_title ORDER BY title COLLATE NOCASE");
+                                 "FROM tbl_trophy_title WHERE status=0 ORDER BY title COLLATE NOCASE");
                 for (int i = 1; i < t.Count; i++)
                 {
                     string np = t[i][0];

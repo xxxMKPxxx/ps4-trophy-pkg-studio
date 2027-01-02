@@ -2,6 +2,15 @@
 
 本文件同时是 GitHub Release 的更新说明来源：发布 `v*` 标签时，工作流会取对应章节作为 Release 正文。
 
+## [未发布]
+
+### 修复：修改解锁时间左栏再次显示 CUSA28183_00-00 空记录
+- 原因：`trophy_local.db` 里被奖杯服务重新写入了一条 `status=1` 的墓碑记录
+  （`trophy_title_id='CUSA28183_00-00'`，`title`/`trophy_num` 均为 NULL，无明细、无 conf/data 文件）。
+  PS4 官方奖杯界面只显示 `status=0` 的正常标题，不会显示这种墓碑；工具的列表查询此前未过滤 `status`。
+- 修复：`TrophyEditor.LoadGames()` 的查询改为 `FROM tbl_trophy_title WHERE status=0`，
+  以后即使系统再补回这类空壳墓碑，也不会出现在列表里。
+
 ## [v1.0.13] - 2027-01-02
 
 ### 新功能：发送到 PS4 安装（移植自 Loopayeh/pkg-sender）
